@@ -1,0 +1,8 @@
+# Registro errori (da rileggere prima di ogni lavoro)
+
+| Data | Errore | Causa | Regola |
+|---|---|---|---|
+| 2026-12-30 | Casa a1 chiara sulla scacchiera | Condizione colore invertita | Testare a1 scura / h1 chiara |
+| 2026-12-30 | Scroll orizzontale su smartphone | Griglia a 2 colonne forzata sotto 520 px | Le griglie di schede diventano 1 colonna sotto 760 px |
+| 2026-12-30 | Endpoint /api/daily bloccato dal proxy di rete | Filtro esterno sul percorso | Usare /api/daily/ e testare sempre l'API pubblicata |
+| 2026-12-30 | Test browser bloccati dalla CSP | wait_for_function usa eval | Contesto di test con bypass_csp |
