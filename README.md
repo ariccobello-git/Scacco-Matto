@@ -2,7 +2,7 @@
 
 Scacchi nel browser con un avversario che cresce insieme a te, ti spiega gli errori e ti allena sui punti deboli. Community con classifica, sfida del giorno e traguardi. Gratis, senza pubblicità e senza tracciamento.
 
-**Gioca:** https://ariccobello-git.github.io/scacco-matto/
+**Gioca:** https://ariccobello-git.github.io/Scacco-Matto/
 
 ## Come funziona
 

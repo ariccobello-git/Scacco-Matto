@@ -1,5 +1,5 @@
 // Funzionamento offline: il gioco e il motore restano disponibili senza rete.
-const CACHE = 'sm-v1.0.0';
+const CACHE = 'sm-v1.0.1';
 const CORE = ['./', 'index.html', 'privacy.html', 'css/app.css', 'js/app.js', 'js/board.js', 'js/engine.js', 'js/coach.js', 'js/api.js', 'js/daily.js',
   'vendor/chess.js', 'engine/stockfish.js', 'engine/stockfish.wasm', 'fonts/fraunces.woff2', 'fonts/instrument-sans.woff2', 'icons/icon.svg',
   ...['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'].map((p) => `pieces/${p}.svg`)];

@@ -8,8 +8,8 @@ import {
   weakestOpening, topWeakness, eloUpdate,
 } from './coach.js';
 
-export const VERSION = '1.0.0';
-const SITE = 'https://ariccobello-git.github.io/scacco-matto/';
+export const VERSION = '1.0.1';
+const SITE = 'https://ariccobello-git.github.io/Scacco-Matto/';
 const THEMES = ['travertino', 'noce', 'ardesia', 'salvia', 'laguna', 'corallo', 'notte', 'classico'];
 const THEME_NAMES = { travertino: 'Travertino', noce: 'Noce', ardesia: 'Ardesia', salvia: 'Salvia', laguna: 'Laguna', corallo: 'Corallo', notte: 'Notte', classico: 'Classico' };
 const AVATARS = ['N', 'B', 'R', 'Q', 'K', 'P'];
