@@ -1,0 +1,752 @@
+// Scacco Matto – applicazione
+import { Chess } from '../vendor/chess.js';
+import { Board } from './board.js';
+import { Engine } from './engine.js';
+import { api, store, token, setToken, ApiError } from './api.js';
+import {
+  humanMove, nextBotElo, reviewGame, openingName, openingLine, updateWeakness,
+  weakestOpening, topWeakness, eloUpdate,
+} from './coach.js';
+
+export const VERSION = '1.0.0';
+const SITE = 'https://ariccobello-git.github.io/scacco-matto/';
+const THEMES = ['travertino', 'noce', 'ardesia', 'salvia', 'laguna', 'corallo', 'notte', 'classico'];
+const THEME_NAMES = { travertino: 'Travertino', noce: 'Noce', ardesia: 'Ardesia', salvia: 'Salvia', laguna: 'Laguna', corallo: 'Corallo', notte: 'Notte', classico: 'Classico' };
+const AVATARS = ['N', 'B', 'R', 'Q', 'K', 'P'];
+const KIND = { blunder: 'Errore grave', mistake: 'Errore', inaccuracy: 'Imprecisione' };
+const PHASES = ['apertura', 'mediogioco', 'finale'];
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const pieceImg = (a, color = 'w') => `<img src="pieces/${color}${a}.svg" alt="">`;
+
+const S = {
+  view: 'play',
+  settings: { board: 'travertino', sound: true, ...store.get('sm.settings', {}) },
+  local: { elo: 800, games: [], ...store.get('sm.local', {}) },
+  weak: store.get('sm.weak'),
+  flags: store.get('sm.flags', {}),
+  player: null, games: [], rank: null, dailyDone: null,
+  game: null, review: null, puzzle: null,
+};
+const engine = new Engine();
+
+const saveLocal = () => { store.set('sm.local', S.local); store.set('sm.weak', S.weak); store.set('sm.flags', S.flags); store.set('sm.settings', S.settings); };
+const myElo = () => (S.player ? S.player.elo : S.local.elo);
+const myGames = () => (S.player ? S.games : S.local.games);
+const myName = () => (S.player ? S.player.nick : 'Tu');
+const myAvatar = () => (S.player ? S.player.avatar : 'N');
+
+function toast(msg) {
+  document.querySelectorAll('.toast').forEach((t) => t.remove());
+  const t = document.createElement('div');
+  t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+const announce = (m) => { $('#live').textContent = m; };
+
+// Suoni brevi generati al momento (nessun file esterno)
+let audio;
+function sound(kind) {
+  if (!S.settings.sound) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(); const g = audio.createGain();
+    const f = { move: 520, capture: 360, check: 760, end: 300 }[kind] || 520;
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.18, audio.currentTime + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + (kind === 'end' ? 0.5 : 0.09));
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.55);
+  } catch { /* audio non disponibile */ }
+}
+
+/* ---------- Navigazione ---------- */
+function go(view) {
+  S.view = view;
+  document.querySelectorAll('[data-nav]').forEach((b) => b.setAttribute('aria-current', b.dataset.nav === view ? 'page' : 'false'));
+  render();
+  window.scrollTo({ top: 0 });
+  history.replaceState(null, '', '#' + view);
+}
+document.addEventListener('click', (e) => {
+  const n = e.target.closest('[data-nav]');
+  if (n) { go(n.dataset.nav); return; }
+  const a = e.target.closest('[data-act]');
+  if (a && ACTIONS[a.dataset.act]) ACTIONS[a.dataset.act](a, e);
+});
+
+function render() {
+  const m = $('#main');
+  const views = { play: viewPlay, train: viewTrain, rank: viewRank, community: viewCommunity, profile: viewProfile };
+  m.innerHTML = `<div class="mobile-brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-mark"/></svg><b>Scacco Matto</b></div><div class="view">${views[S.view]()}</div>`;
+  afterRender[S.view] && afterRender[S.view]();
+}
+const afterRender = {};
+
+/* ---------- Gioca ---------- */
+let board;
+function ring(elo, opp) {
+  const max = 2800; const C = 2 * Math.PI * 54;
+  const off = (v) => C * (1 - Math.min(1, v / max));
+  return `<div class="ring" role="img" aria-label="Il tuo livello ${elo}, avversario ${opp}">
+    <svg viewBox="0 0 132 132"><circle class="track" cx="66" cy="66" r="54" fill="none" stroke-width="10"/>
+    <circle class="opp" cx="66" cy="66" r="54" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off(opp)}"/>
+    <circle class="you" cx="66" cy="66" r="42" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="${2 * Math.PI * 42}" stroke-dashoffset="${2 * Math.PI * 42 * (1 - Math.min(1, elo / max))}"/></svg>
+    <div class="mid"><span class="num">${elo}</span><span class="tiny muted">il tuo livello</span></div></div>`;
+}
+
+function viewPlay() {
+  const g = S.game;
+  if (!g) {
+    const opp = nextBotElo(myElo(), myGames());
+    const weak = weakestOpening(S.weak);
+    const tw = topWeakness(S.weak);
+    S.setup = S.setup || { color: 'random', mode: 'rated' };
+    return `
+    <div class="view-head"><div><h1>Nuova partita</h1><p class="muted">L’avversario gioca poco sopra il tuo livello e cresce insieme a te.</p></div></div>
+    <div class="grid2">
+      <section class="card ring-card">${ring(myElo(), opp)}
+        <div class="legend">
+          <span><i class="dot-you"></i>${esc(myName())}: <b class="num">${myElo()}</b></span>
+          <span><i class="dot-opp"></i>Avversario: <b class="num">${opp}</b></span>
+          ${tw && tw.motif ? `<span class="muted small">Ti sto allenando su: ${esc(tw.motif)}${weak ? `, ${esc(weak)}` : ''}</span>` : '<span class="muted small">Dopo qualche partita ti alleno sui tuoi punti deboli.</span>'}
+        </div>
+      </section>
+      <section class="card stack">
+        <div class="field"><span class="small"><b>Colore</b></span>
+          <div class="seg" role="group" aria-label="Colore">
+            ${[['w', 'Bianco'], ['random', 'Casuale'], ['b', 'Nero']].map(([v, l]) => `<button type="button" data-act="setColor" data-v="${v}" aria-pressed="${S.setup.color === v}">${l}</button>`).join('')}
+          </div></div>
+        <div class="field"><span class="small"><b>Tipo di partita</b></span>
+          <div class="seg" role="group" aria-label="Tipo di partita">
+            <button type="button" data-act="setMode" data-v="rated" aria-pressed="${S.setup.mode === 'rated'}">Classificata</button>
+            <button type="button" data-act="setMode" data-v="free" aria-pressed="${S.setup.mode === 'free'}">Libera</button>
+          </div>
+          <p class="tiny muted">${S.setup.mode === 'rated' ? 'Conta per il tuo livello e per la classifica.' : 'Con suggerimenti e mosse annullabili. Non conta per il livello.'}</p></div>
+        <button class="btn btn-primary btn-block" data-act="start">Inizia la partita</button>
+        ${!S.player ? '<p class="tiny muted">Puoi giocare subito. Per entrare in classifica <button class="linkish" data-nav="profile">entra nella community</button>.</p>' : ''}
+      </section>
+    </div>
+    ${S.review ? reviewHtml() : recentHtml()}
+    <p class="version" data-version>v${VERSION}</p>`;
+  }
+  const opp = { name: g.mode === 'daily' ? 'Sfida del giorno' : 'Avversario', elo: g.botElo };
+  const botColor = g.color === 'w' ? 'b' : 'w';
+  return `
+  <div class="play">
+    <div class="board-wrap">
+      <div class="player-strip"><div class="avatar">${pieceImg('K', botColor)}</div>
+        <div class="who"><b>${esc(opp.name)} <span class="muted num">${opp.elo}</span></b><span class="cap" data-cap="${g.color}"></span></div>
+        <span class="thinking" data-thinking ${g.thinking ? '' : 'hidden'} aria-label="Sta pensando"><i></i><i></i><i></i></span></div>
+      <div id="board"></div>
+      <div class="player-strip"><div class="avatar">${pieceImg(myAvatar(), g.color)}</div>
+        <div class="who"><b>${esc(myName())} <span class="muted num">${myElo()}</span></b><span class="cap" data-cap="${botColor}"></span></div></div>
+    </div>
+    <aside class="side">
+      <section class="card stack">
+        <div class="row between"><h2>${g.mode === 'daily' ? esc(g.daily.title) : g.mode === 'free' ? 'Partita libera' : 'Partita classificata'}</h2><span class="pill" data-status></span></div>
+        ${g.mode === 'daily' ? `<p class="small muted">${esc(g.daily.hint)}</p>` : ''}
+        <div class="moves" data-moves aria-label="Mosse"></div>
+        <div class="actions">
+          ${g.mode === 'free' ? '<button class="btn" data-act="undo"><svg><use href="#i-undo"/></svg>Annulla</button><button class="btn" data-act="hint"><svg><use href="#i-bulb"/></svg>Suggerimento</button>' : ''}
+          <button class="btn" data-act="flip" aria-label="Gira la scacchiera"><svg><use href="#i-flip"/></svg>Gira</button>
+          <button class="btn btn-danger" data-act="resign"><svg><use href="#i-flag"/></svg>${g.mode === 'free' ? 'Chiudi' : 'Abbandona'}</button>
+        </div>
+      </section>
+    </aside>
+  </div>`;
+}
+
+function recentHtml() {
+  const list = myGames().slice(0, 5);
+  if (!list.length) return '';
+  return `<section class="card" data-mt><h2>Ultime partite</h2><ul class="list">${list.map((x) => `
+    <li><span class="pos">${x.result === 'win' ? '<span class="pill ok">V</span>' : x.result === 'draw' ? '<span class="pill">P</span>' : '<span class="pill bad">S</span>'}</span>
+    <span class="avatar">${pieceImg('K', x.color === 'w' ? 'b' : 'w')}</span>
+    <span class="nm">${esc(x.opening || (x.kind === 'daily' ? 'Sfida del giorno' : 'Partita'))}<br><span class="tiny muted">avversario ${x.botElo}${x.accuracy != null ? ` · precisione ${x.accuracy}%` : ''}</span></span>
+    <span class="val ${x.eloAfter > x.eloBefore ? 'up' : ''}">${x.eloAfter - x.eloBefore > 0 ? '+' : ''}${x.eloAfter - x.eloBefore}</span></li>`).join('')}</ul></section>`;
+}
+
+afterRender.play = () => {
+  
+  
+  if (!S.game) return;
+  const g = S.game;
+  board = new Board($('#board'), {
+    onMove: (m) => userMove(m),
+    canMove: () => !g.over && !g.thinking && g.chess.turn() === g.color,
+  });
+  board.setOrientation(g.flipped ? (g.color === 'w' ? 'b' : 'w') : g.color);
+  board.setPosition(g.chess, g.last);
+  updateSide();
+};
+
+function captured(chess, color) {
+  const start = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+  const now = { p: 0, n: 0, b: 0, r: 0, q: 0 };
+  for (const row of chess.board()) for (const s of row) if (s && s.color === color && s.type !== 'k') now[s.type]++;
+  return Object.entries(start).map(([t, n]) => Math.max(0, n - now[t])).reduce((acc, n, i) => acc + ['p', 'n', 'b', 'r', 'q'][i].repeat(n), '');
+}
+const SYM = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
+
+function updateSide() {
+  const g = S.game; if (!g || S.view !== 'play') return;
+  const hist = g.chess.history();
+  const offset = g.startTurn === 'b' ? 1 : 0;
+  const cells = [];
+  const all = offset ? ['…', ...hist] : hist;
+  const startNo = Number(g.startFen.split(' ')[5] || 1);
+  for (let i = 0; i < all.length; i += 2) {
+    cells.push(`<span class="n">${startNo + i / 2}.</span><span${i === all.length - 1 ? ' class="cur"' : ''}>${esc(all[i])}</span><span${i + 1 === all.length - 1 ? ' class="cur"' : ''}>${esc(all[i + 1] || '')}</span>`);
+  }
+  const mv = $('[data-moves]'); if (mv) { mv.innerHTML = cells.join(''); mv.scrollTop = mv.scrollHeight; }
+  document.querySelectorAll('[data-cap]').forEach((el) => { el.textContent = captured(g.chess, el.dataset.cap).split('').map((t) => SYM[t]).join(''); });
+  const st = $('[data-status]');
+  if (st) st.textContent = g.over ? 'Finita' : g.thinking ? 'Tocca all’avversario' : g.chess.turn() === g.color ? 'Tocca a te' : 'Tocca all’avversario';
+  const th = $('[data-thinking]'); if (th) th.hidden = !g.thinking;
+}
+
+function newGame({ mode, color, fen, botElo, daily }) {
+  const chess = new Chess(fen || undefined);
+  const col = color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : color;
+  const weak = mode !== 'daily' ? weakestOpening(S.weak) : null;
+  S.review = null;
+  S.game = {
+    mode, color: col, chess, startFen: chess.fen(), startTurn: chess.turn(), botElo, daily,
+    over: false, thinking: false, last: null, flipped: false, hints: 0,
+    forced: weak && col === 'b' ? openingLine(weak) : null, // il bot col bianco ti porta nell'apertura dove soffri di più
+  };
+  engine.start().catch(() => toast('Il motore non si è avviato. Ricarica la pagina.'));
+  go('play');
+  if (chess.turn() !== col) botTurn();
+}
+
+async function userMove({ from, to, promotion }) {
+  const g = S.game; if (!g || g.over) return;
+  let mv;
+  try { mv = g.chess.move({ from, to, promotion }); } catch { return; }
+  afterMove(mv);
+  if (!checkEnd()) botTurn();
+}
+
+function afterMove(mv, animate = true) {
+  const g = S.game;
+  g.last = { from: mv.from, to: mv.to };
+  if (S.view === 'play' && board) board.setPosition(g.chess, g.last, animate ? mv.from : null);
+  sound(g.chess.inCheck() ? 'check' : mv.captured ? 'capture' : 'move');
+  announce(`${mv.color === g.color ? 'Tu' : 'Avversario'}: ${mv.san}`);
+  updateSide();
+}
+
+async function botTurn() {
+  const g = S.game; if (!g || g.over) return;
+  g.thinking = true; updateSide();
+  const t0 = performance.now();
+  let uci = null;
+  const hist = g.chess.history();
+  if (g.forced && hist.length < g.forced.length && hist.every((m, i) => m === g.forced[i])) {
+    const want = g.forced[hist.length];
+    try { const test = new Chess(g.chess.fen()); const m = test.move(want); uci = m.from + m.to + (m.promotion || ''); } catch { uci = null; }
+  }
+  try {
+    if (!uci) uci = await humanMove(engine, g.chess.fen(), g.botElo);
+  } catch {
+    toast('Il motore non risponde. Ricarica la pagina.');
+  }
+  // Tempo di riflessione umano: più lungo nelle posizioni complicate
+  const legal = g.chess.moves().length;
+  const wait = Math.min(2600, 350 + legal * 22 + Math.random() * 700) - (performance.now() - t0);
+  if (wait > 0) await sleep(wait);
+  if (S.game !== g || g.over || !uci) return;
+  g.thinking = false;
+  const mv = g.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
+  afterMove(mv);
+  checkEnd();
+}
+
+function checkEnd() {
+  const g = S.game; const c = g.chess;
+  if (!c.isGameOver()) return false;
+  let result = 'draw'; let why = 'Patta';
+  if (c.isCheckmate()) { result = c.turn() === g.color ? 'loss' : 'win'; why = 'Scacco matto'; }
+  else if (c.isStalemate()) why = 'Stallo';
+  else if (c.isThreefoldRepetition()) why = 'Ripetizione di posizione';
+  else if (c.isInsufficientMaterial()) why = 'Materiale insufficiente';
+  finish(result, why);
+  return true;
+}
+
+async function finish(result, why) {
+  const g = S.game; if (g.over) return;
+  g.over = true; g.thinking = false;
+  sound('end');
+  updateSide();
+  const sans = g.chess.history();
+  const opening = g.mode === 'daily' ? g.daily.title : openingName(new Chess().fen() === g.startFen ? sans : []);
+  const label = result === 'win' ? 'Hai vinto' : result === 'loss' ? 'Hai perso' : 'Patta';
+  S.review = { result, why, label, opening, mode: g.mode, loading: true, progress: 0, sans, startFen: g.startFen, color: g.color, botElo: g.botElo };
+  // Revisione con il motore
+  let review = null;
+  if (sans.length >= 2) {
+    try {
+      review = await reviewGame(engine, g.startFen, sans, g.color, (p) => {
+        S.review.progress = p;
+        const bar = $('[data-rprog]'); if (bar) bar.style.width = Math.round(p * 100) + '%';
+      }, sans.length > 80 ? 8 : 10);
+    } catch { review = null; }
+  }
+  Object.assign(S.review, { loading: false, accuracy: review ? review.accuracy : null, key: review ? review.key : [], evals: review ? review.evals : [] });
+  if (review && g.mode !== 'free') S.weak = updateWeakness(S.weak, review, opening, result);
+  if (g.mode === 'daily' && result === 'win') S.flags.dailyWin = true;
+  if (review && review.accuracy >= 90 && sans.length >= 30) S.flags.acc90 = true;
+  await record(g, result, opening, review);
+  saveLocal();
+  S.game = null;
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function record(g, result, opening, review) {
+  const pgnGame = g.chess;
+  if (result === 'loss' && !pgnGame.isCheckmate()) pgnGame.setHeader('Termination', 'resign');
+  const entry = {
+    kind: g.mode === 'daily' ? 'daily' : 'bot', result, color: g.color, botElo: g.botElo,
+    accuracy: review ? review.accuracy : null, opening, plies: pgnGame.history().length,
+    createdAt: new Date().toISOString(),
+  };
+  const before = myElo();
+  if (g.mode === 'free') { S.review.delta = null; return; }
+  if (S.player) {
+    try {
+      const r = await api.saveGame({ ...entry, pgn: pgnGame.pgn() });
+      S.review.delta = r.delta;
+      S.player = r.player;
+      await loadMe();
+    } catch (e) {
+      S.review.delta = null;
+      toast(e.message);
+    }
+    return;
+  }
+  // Senza account: livello salvato solo su questo dispositivo
+  const rated = g.mode === 'rated' && !(entry.plies < 6 && result !== 'win');
+  const after = rated ? eloUpdate(before, g.botElo, result === 'win' ? 1 : result === 'draw' ? 0.5 : 0, S.local.games.length) : before;
+  S.local.elo = after;
+  S.local.games.unshift({ ...entry, eloBefore: before, eloAfter: after });
+  S.local.games = S.local.games.slice(0, 30);
+  S.review.delta = after - before;
+}
+
+function reviewHtml() {
+  const r = S.review;
+  const d = r.delta;
+  return `<section class="card stack" aria-live="polite" data-mt>
+    <div class="result-head"><div><h2>${esc(r.label)}</h2><p class="muted small">${esc(r.why)} · ${esc(r.opening)}</p></div>
+      ${d != null ? `<span class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '+' : ''}${d}</span>` : r.mode === 'free' ? '<span class="pill">Non classificata</span>' : ''}</div>
+    ${r.loading ? `<p class="small muted">Sto rivedendo la partita…</p><div class="progress"><i data-rprog></i></div>` : `
+      ${r.accuracy != null ? `<div class="stack"><div class="row between small"><span>Precisione</span><b class="num">${r.accuracy}%</b></div><div class="meter"><i data-w="${r.accuracy}"></i></div></div>` : ''}
+      ${r.evals && r.evals.length > 4 ? evalBar(r.evals, r.color) : ''}
+      <div><h3>Momenti chiave</h3>
+      ${r.key && r.key.length ? r.key.map((m) => `<button class="moment" data-act="showMoment" data-ply="${m.ply}">
+          <span class="tag ${m.kind}">${KIND[m.kind]}</span>
+          <span><b>${Math.floor(m.ply / 2) + 1}${m.ply % 2 ? '…' : '.'} ${esc(m.san)}</b><br><span class="small">${esc(m.text)}</span></span></button>`).join('')
+        : '<p class="small muted">Nessun errore importante. Ottima partita.</p>'}</div>
+      <div class="actions"><button class="btn btn-primary" data-act="again">Gioca ancora</button>
+      ${r.key && r.key.length ? '<button class="btn" data-nav="train">Allena questi errori</button>' : ''}
+      <button class="btn" data-act="shareResult"><svg><use href="#i-share"/></svg>Condividi</button></div>`}
+  </section>`;
+}
+
+function evalBar(evals, color) {
+  const sign = color === 'w' ? 1 : -1;
+  const pts = evals.map((e) => Math.max(-600, Math.min(600, sign * e)));
+  return `<div aria-label="Andamento della partita" role="img"><div class="row between tiny muted"><span>Andamento</span><span>sopra la linea sei in vantaggio</span></div>
+    <div class="evalbar">${pts.map((p) => `<i data-h="${Math.round(((p + 600) / 1200) * 100)}"></i>`).join('')}</div></div>`;
+}
+const _ap = afterRender.play;
+afterRender.play = () => {
+  _ap();
+  document.querySelectorAll('[data-w]').forEach((i) => { i.style.width = i.dataset.w + '%'; });
+  document.querySelectorAll('[data-h]').forEach((i) => { i.style.height = Math.max(2, i.dataset.h) + '%'; });
+};
+
+/* ---------- Allenati ---------- */
+function viewTrain() {
+  const w = S.weak;
+  const puzzles = w ? w.puzzles.filter((p) => p.solved < 2) : [];
+  if (S.puzzle) return puzzleHtml();
+  const total = w ? PHASES.reduce((a, p) => a + (w.phases[p] || 0), 0) : 0;
+  const motifs = w ? Object.entries(w.motifs).sort((a, b) => b[1] - a[1]).slice(0, 4) : [];
+  const opens = w ? Object.entries(w.openings).filter(([, o]) => o.n >= 2).sort((a, b) => a[1].score / a[1].n - b[1].score / b[1].n).slice(0, 3) : [];
+  return `
+  <div class="view-head"><div><h1>Allenati</h1><p class="muted">Esercizi creati dai tuoi errori: rigioca le posizioni dove hai sbagliato.</p></div></div>
+  <div class="grid2">
+    <section class="card stack"><h2>Esercizi dalle tue partite</h2>
+      ${puzzles.length ? `<p><span class="num stat-inline">${puzzles.length}</span> <span class="muted">posizioni da rivedere</span></p>
+        <button class="btn btn-primary btn-block" data-act="puzzle">Inizia l’allenamento</button>`
+        : '<p class="muted small">Gioca qualche partita classificata: ogni errore diventa un esercizio.</p><button class="btn btn-primary" data-nav="play">Gioca una partita</button>'}
+      <p class="tiny muted">Esercizi risolti: ${S.flags.solved || 0}</p>
+    </section>
+    <section class="card stack"><h2>Dove sbagli di più</h2>
+      ${total ? `<div class="bars">${PHASES.map((p) => { const v = w.phases[p] || 0; const pct = Math.round((v / total) * 100); return `<div class="bar-row"><span class="cap1">${p[0].toUpperCase() + p.slice(1)}</span><div class="meter"><i data-w="${pct}"></i></div><span class="num small">${pct}%</span></div>`; }).join('')}</div>
+        ${motifs.length ? `<div><h3>Errori ricorrenti</h3><div class="row wrap">${motifs.map(([m, n]) => `<span class="pill">${esc(m)} · ${n}</span>`).join('')}</div></div>` : ''}`
+        : '<p class="muted small">Qui vedrai in quale fase della partita perdi più punti.</p>'}
+    </section>
+  </div>
+  ${opens.length ? `<section class="card stack" data-mt><h2>Le tue aperture</h2><ul class="list">${opens.map(([n, o]) => `<li><span class="pos">${o.n}</span><span class="avatar">${pieceImg('P')}</span><span class="nm">${esc(n)}</span><span class="val">${Math.round((o.score / o.n) * 100)}%</span></li>`).join('')}</ul>
+    <p class="tiny muted">Percentuale di punti fatti. Quando giochi col nero, l’avversario ti porta spesso nell’apertura dove fai meno punti.</p></section>` : ''}`;
+}
+afterRender.train = () => {
+  document.querySelectorAll('[data-w]').forEach((i) => { i.style.width = i.dataset.w + '%'; });
+  
+  if (!S.puzzle) return;
+  const p = S.puzzle;
+  const chess = new Chess(p.item.fen);
+  board = new Board($('#board'), { onMove: (m) => puzzleMove(m), canMove: () => !p.done });
+  board.setOrientation(chess.turn());
+  board.setPosition(chess);
+  if (p.done && p.ok === false) board.showHint(p.item.best);
+};
+
+function puzzleHtml() {
+  const p = S.puzzle; const it = p.item;
+  const turn = new Chess(it.fen).turn() === 'w' ? 'Muove il bianco' : 'Muove il nero';
+  return `<div class="play">
+    <div class="board-wrap"><div class="player-strip"><div class="who"><b>${turn}</b><span class="cap">Trova la mossa migliore · ${esc(it.phase)}</span></div></div><div id="board"></div></div>
+    <aside class="side"><section class="card stack">
+      <div class="row between"><h2>Esercizio ${p.index + 1} di ${p.total}</h2><button class="btn btn-ghost" data-act="puzzleClose">Chiudi</button></div>
+      ${p.done ? (p.ok ? `<p class="pill ok">Esatto</p><p class="small">${esc(it.bestSan)} è la mossa migliore.</p>` : `<p class="pill bad">Non è la migliore</p><p class="small">${esc(it.text || '')}</p><p class="small">Mossa migliore: <b>${esc(it.bestSan)}</b> (evidenziata).</p>`)
+        : `<p class="small muted">${p.checking ? 'Controllo la mossa…' : 'In partita qui hai sbagliato. Quale mossa avresti dovuto giocare?'}</p>`}
+      <div class="actions">${p.done ? '<button class="btn btn-primary" data-act="puzzleNext">Prossimo esercizio</button>' : '<button class="btn" data-act="puzzleReveal">Mostra la soluzione</button>'}</div>
+    </section></aside></div>`;
+}
+
+async function puzzleMove({ from, to, promotion }) {
+  const p = S.puzzle; if (p.done) return;
+  const it = p.item;
+  const chess = new Chess(it.fen);
+  const mv = chess.move({ from, to, promotion });
+  board.setPosition(chess, { from, to }, from);
+  sound('move');
+  let ok = from + to === it.best.slice(0, 4);
+  if (!ok) {
+    // Accetta anche un'altra mossa quasi equivalente
+    p.checking = true; render(); board.setPosition(chess, { from, to });
+    try {
+      const [b] = await engine.analyse(it.fen, { depth: 11 });
+      const [a] = await engine.analyse(chess.fen(), { depth: 11 });
+      ok = !!(a && b) && -a.cp >= b.cp - 40 && !mv.san.includes('=') ;
+    } catch { ok = false; }
+    p.checking = false;
+  }
+  p.done = true; p.ok = ok;
+  if (ok) { it.solved++; S.flags.solved = (S.flags.solved || 0) + 1; }
+  saveLocal();
+  render();
+}
+
+/* ---------- Classifica ---------- */
+function viewRank() {
+  S.rankScope = S.rankScope || 'all';
+  const tabs = [['all', 'Generale'], ['week', 'Settimana'], ['daily', 'Sfida di oggi']];
+  return `<div class="view-head"><div><h1>Classifica</h1><p class="muted">${S.rankScope === 'week' ? 'Chi è cresciuto di più negli ultimi 7 giorni (almeno 3 partite).' : S.rankScope === 'daily' ? 'Chi ha vinto la sfida di oggi con meno mosse.' : 'Il livello di tutti i membri della community.'}</p></div></div>
+  <div class="seg" role="group" aria-label="Classifica">${tabs.map(([v, l]) => `<button type="button" data-act="rankScope" data-v="${v}" aria-pressed="${S.rankScope === v}">${l}</button>`).join('')}</div>
+  <section class="card" data-mt data-ranklist><p class="muted small">Carico la classifica…</p></section>`;
+}
+afterRender.rank = async () => {
+  
+  const box = $('[data-ranklist]');
+  const scope = S.rankScope;
+  try {
+    const r = await api.leaderboard(scope);
+    if (S.view !== 'rank' || S.rankScope !== scope) return;
+    if (!r.rows.length) { box.innerHTML = `<div class="empty">Ancora nessuno qui. ${scope === 'daily' ? 'Gioca la sfida di oggi e apri la classifica.' : 'Gioca una partita classificata per comparire.'}</div>`; return; }
+    box.innerHTML = `<ol class="list">${r.rows.map((x, i) => `<li class="${S.player && x.nick === S.player.nick ? 'me' : ''}">
+      <span class="pos ${i < 3 ? 'top' : ''}">${i + 1}</span><span class="avatar">${pieceImg(esc(x.avatar) || 'N')}</span>
+      <span class="nm">${esc(x.nick)}<br><span class="tiny muted">${scope === 'all' ? `${x.games} partite` : scope === 'week' ? `${x.n} partite · livello ${x.elo}` : `${x.result === 'win' ? 'vinta' : x.result === 'draw' ? 'patta' : 'persa'}${x.accuracy != null ? ` · precisione ${x.accuracy}%` : ''}`}</span></span>
+      <span class="val">${scope === 'all' ? x.elo : scope === 'week' ? (x.delta > 0 ? '+' : '') + x.delta : Math.ceil(x.plies / 2) + ' mosse'}</span></li>`).join('')}</ol>`;
+  } catch (e) {
+    box.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+};
+
+/* ---------- Community ---------- */
+const BADGES = [
+  ['first', 'Prima partita', 'Gioca la tua prima partita', (p, f) => p.games >= 1],
+  ['win', 'Prima vittoria', 'Batti l’avversario', (p) => p.wins >= 1],
+  ['ten', 'Habitué', 'Gioca 10 partite', (p) => p.games >= 10],
+  ['fifty', 'Di casa al circolo', 'Gioca 50 partite', (p) => p.games >= 50],
+  ['streak', 'In serie', 'Vinci 3 partite di fila', (p) => p.bestStreak >= 3],
+  ['e1000', 'Quota 1000', 'Raggiungi livello 1000', (p) => p.bestElo >= 1000],
+  ['e1400', 'Quota 1400', 'Raggiungi livello 1400', (p) => p.bestElo >= 1400],
+  ['e1800', 'Quota 1800', 'Raggiungi livello 1800', (p) => p.bestElo >= 1800],
+  ['daily', 'Sfida vinta', 'Vinci una sfida del giorno', (p, f) => !!f.dailyWin],
+  ['acc', 'Mano ferma', 'Precisione oltre il 90%', (p, f) => !!f.acc90],
+  ['solver', 'Studioso', 'Risolvi 10 esercizi', (p, f) => (f.solved || 0) >= 10],
+  ['comeback', 'Rimonta', 'Batti un avversario 150 punti sopra', () => myGames().some((g) => g.result === 'win' && g.botElo - g.eloBefore >= 150)],
+];
+function myStats() {
+  if (S.player) return S.player;
+  const g = S.local.games;
+  let streak = 0; let best = 0;
+  for (const x of [...g].reverse()) { streak = x.result === 'win' ? streak + 1 : 0; best = Math.max(best, streak); }
+  return { games: g.length, wins: g.filter((x) => x.result === 'win').length, bestStreak: best, bestElo: Math.max(S.local.elo, ...g.map((x) => x.eloAfter)) };
+}
+
+function viewCommunity() {
+  const st = myStats();
+  return `<div class="view-head"><div><h1>Community</h1><p class="muted">Una sfida nuova ogni giorno, la classifica e i traguardi da raggiungere.</p></div></div>
+  <div class="grid2">
+    <section class="card stack" data-daily><h2>Sfida del giorno</h2><p class="muted small">Carico la sfida…</p></section>
+    <section class="card stack"><h2>Il circolo oggi</h2>
+      <div class="stats" data-stats><div class="stat"><span class="num">–</span><span class="tiny muted">membri</span></div><div class="stat"><span class="num">–</span><span class="tiny muted">partite in 24 ore</span></div><div class="stat"><span class="num">–</span><span class="tiny muted">alla sfida di oggi</span></div></div>
+      <button class="btn btn-block" data-act="invite"><svg><use href="#i-share"/></svg>Invita un amico</button>
+    </section>
+  </div>
+  <section class="card stack" data-mt><div class="row between"><h2>Traguardi</h2><span class="muted small">${BADGES.filter((b) => b[3](st, S.flags)).length} di ${BADGES.length}</span></div>
+    <div class="badges">${BADGES.map(([id, t, d, ok]) => `<div class="badge ${ok(st, S.flags) ? 'got' : ''}"><span class="ico" aria-hidden="true">${ok(st, S.flags) ? '♛' : '♙'}</span><b>${t}</b><span class="tiny">${d}</span></div>`).join('')}</div>
+  </section>`;
+}
+afterRender.community = async () => {
+  
+  api.stats().then((s) => {
+    const el = $('[data-stats]'); if (!el) return;
+    const v = el.querySelectorAll('.num'); v[0].textContent = s.members; v[1].textContent = s.games24h; v[2].textContent = s.dailyPlayers;
+  }).catch(() => {});
+  const box = $('[data-daily]');
+  try {
+    const d = await api.daily();
+    S.dailyPos = d;
+    if (!box || S.view !== 'community') return;
+    const done = S.dailyDone;
+    box.innerHTML = `<div class="row between"><h2>Sfida del giorno</h2><span class="pill">${d.color === 'w' ? 'Col bianco' : 'Col nero'}</span></div>
+      <p><b>${esc(d.title)}</b></p><p class="small muted">Posizione vinta: vinci col minor numero di mosse. Per la classifica conta solo il primo tentativo.</p>
+      ${done ? `<p class="pill ${done.result === 'win' ? 'ok' : ''}">Già giocata oggi · ${done.result === 'win' ? `vinta in ${Math.ceil(done.plies / 2)} mosse` : done.result === 'draw' ? 'patta' : 'persa'}</p><button class="btn" data-act="dailyPractice">Rigioca per allenarti</button>`
+        : `<button class="btn btn-accent btn-block" data-act="daily">Gioca la sfida</button>${!S.player ? '<p class="tiny muted">Senza account la sfida non entra in classifica.</p>' : ''}`}`;
+  } catch (e) { if (box) box.innerHTML = `<h2>Sfida del giorno</h2><p class="muted small">${esc(e.message)}</p>`; }
+};
+
+/* ---------- Profilo ---------- */
+function viewProfile() {
+  const p = S.player;
+  const themes = `<section class="card stack" data-mt><h2>Scacchiera</h2>
+    <div class="themes" role="group" aria-label="Tema della scacchiera">${THEMES.map((t) => `<button type="button" class="theme" data-act="theme" data-v="${t}" aria-pressed="${S.settings.board === t}"><span class="sw" data-sw="${t}"><i></i><i></i></span>${THEME_NAMES[t]}</button>`).join('')}</div>
+    <div class="row between"><span class="row"><svg width="22" height="22" aria-hidden="true"><use href="#i-sound"/></svg>Suoni</span>
+      <div class="seg" role="group" aria-label="Suoni"><button type="button" data-act="sound" data-v="1" aria-pressed="${S.settings.sound}">Sì</button><button type="button" data-act="sound" data-v="0" aria-pressed="${!S.settings.sound}">No</button></div></div>
+  </section>`;
+  if (!p) {
+    return `<div class="view-head"><div><h1>Entra nella community</h1><p class="muted">Scegli solo un nome. Niente email, niente password, niente pubblicità.</p></div></div>
+    <div class="grid2">
+      <section class="card stack"><h2>Crea il tuo profilo</h2>
+        <div class="field"><label for="nick">Nome in classifica</label><input id="nick" class="input" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="es. Torre_Romana"></div>
+        <div class="field"><span class="small"><b>Il tuo livello di partenza</b></span>
+          <div class="seg" role="group" aria-label="Livello di partenza">${[[400, 'Inizio'], [800, 'Base'], [1200, 'Club'], [1600, 'Esperto']].map(([v, l]) => `<button type="button" data-act="lvl" data-v="${v}" aria-pressed="${(S.lvl || 800) === v}">${l}</button>`).join('')}</div></div>
+        <div class="field"><span class="small"><b>Simbolo</b></span><div class="avatars">${AVATARS.map((a) => `<button type="button" data-act="av" data-v="${a}" aria-pressed="${(S.av || 'N') === a}" aria-label="Simbolo ${a}">${pieceImg(a)}</button>`).join('')}</div></div>
+        <label class="check"><input type="checkbox" id="consent"><span>Ho almeno 14 anni e ho letto l’<a href="privacy.html">informativa privacy</a>. Il mio nome e i risultati saranno visibili in classifica.</span></label>
+        <p class="err" data-err></p>
+        <button class="btn btn-primary btn-block" data-act="register">Crea il profilo</button>
+      </section>
+      <section class="card stack"><h2>Hai già un profilo?</h2><p class="small muted">Inserisci il codice personale che hai ricevuto quando l’hai creato.</p>
+        <div class="field"><label for="code">Codice personale</label><input id="code" class="input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE-FGHJK-LMNPQ-RSTUV"></div>
+        <p class="err" data-err2></p>
+        <button class="btn btn-block" data-act="login">Usa questo codice</button>
+      </section>
+    </div>${themes}
+    <p class="tiny muted" data-mt>Senza profilo il tuo livello resta solo su questo dispositivo. <a href="privacy.html">Privacy</a> · v${VERSION}</p>`;
+  }
+  return `<div class="view-head"><div><h1>${esc(p.nick)}</h1><p class="muted">${S.rank ? `${S.rank}° in classifica · ` : ''}membro dal ${new Date(p.createdAt).toLocaleDateString('it-IT')}</p></div></div>
+  <div class="grid2">
+    <section class="card stack"><div class="stats">
+      <div class="stat"><span class="num">${p.elo}</span><span class="tiny muted">livello</span></div>
+      <div class="stat"><span class="num">${p.bestElo}</span><span class="tiny muted">record</span></div>
+      <div class="stat"><span class="num">${p.games}</span><span class="tiny muted">partite</span></div></div>
+      <p class="small muted">${p.wins} vinte · ${p.draws} patte · ${p.losses} perse · serie migliore ${p.bestStreak}</p>
+      <div class="field"><span class="small"><b>Simbolo</b></span><div class="avatars">${AVATARS.map((a) => `<button type="button" data-act="setAv" data-v="${a}" aria-pressed="${p.avatar === a}" aria-label="Simbolo ${a}">${pieceImg(a)}</button>`).join('')}</div></div>
+    </section>
+    <section class="card stack"><h2>Il tuo codice personale</h2>
+      <p class="small muted">È la chiave del tuo profilo: serve per usarlo su un altro dispositivo. Conservalo, per esempio nelle Password di iPhone, e non condividerlo.</p>
+      <div class="code" data-code>•••••-•••••-•••••-•••••</div>
+      <div class="actions"><button class="btn" data-act="showCode">Mostra</button><button class="btn" data-act="copyCode">Copia</button></div>
+    </section>
+  </div>${themes}
+  <section class="card stack" data-mt><h2>I tuoi dati</h2>
+    <p class="small muted">Salviamo solo il nome scelto, il livello e le partite, su server in Europa. Nessuna email, nessun tracciamento.</p>
+    <div class="actions"><button class="btn" data-act="export">Scarica i miei dati</button><button class="btn" data-act="logout">Esci da questo dispositivo</button><button class="btn btn-danger" data-act="delete">Elimina il profilo</button></div>
+    <p class="tiny muted"><a href="privacy.html">Informativa privacy</a> · v${VERSION}</p>
+  </section>`;
+}
+afterRender.profile = () => {
+  
+  document.querySelectorAll('[data-sw]').forEach((s) => {
+    const probe = document.createElement('div'); probe.dataset.board = s.dataset.sw; document.body.appendChild(probe);
+    const cs = getComputedStyle(probe);
+    const [a, b] = s.children; a.style.background = cs.getPropertyValue('--sq-l'); b.style.background = cs.getPropertyValue('--sq-d');
+    probe.remove();
+  });
+};
+
+function confirmSheet(title, text, okLabel, danger = false) {
+  return new Promise((resolve) => {
+    const d = document.createElement('div');
+    d.className = 'sheet-backdrop';
+    d.innerHTML = `<div class="sheet stack" role="dialog" aria-modal="true" aria-labelledby="sh-t"><h2 id="sh-t">${esc(title)}</h2><p class="small">${esc(text)}</p>
+      <div class="actions"><button class="btn" data-x="0">Annulla</button><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-x="1">${esc(okLabel)}</button></div></div>`;
+    d.addEventListener('click', (e) => { const b = e.target.closest('[data-x]'); if (b || e.target === d) { d.remove(); resolve(b ? b.dataset.x === '1' : false); } });
+    document.body.appendChild(d);
+    d.querySelector('[data-x="1"]').focus();
+  });
+}
+
+async function share(text) {
+  const data = { title: 'Scacco Matto', text, url: SITE };
+  try {
+    if (navigator.share) { await navigator.share(data); return; }
+    await navigator.clipboard.writeText(`${text} ${SITE}`);
+    toast('Link copiato. Incollalo dove vuoi.');
+  } catch { /* condivisione annullata */ }
+}
+
+/* ---------- Azioni ---------- */
+const ACTIONS = {
+  setColor: (b) => { S.setup.color = b.dataset.v; render(); },
+  setMode: (b) => { S.setup.mode = b.dataset.v; render(); },
+  start: () => newGame({ mode: S.setup.mode, color: S.setup.color, botElo: nextBotElo(myElo(), myGames()) }),
+  again: () => { S.review = null; ACTIONS.start(); },
+  flip: () => { const g = S.game; g.flipped = !g.flipped; board.setOrientation(g.flipped ? (g.color === 'w' ? 'b' : 'w') : g.color); },
+  undo: () => {
+    const g = S.game; if (!g || g.thinking || g.over) return;
+    g.chess.undo(); if (g.chess.turn() !== g.color) g.chess.undo();
+    const h = g.chess.history({ verbose: true }).slice(-1)[0];
+    g.last = h ? { from: h.from, to: h.to } : null;
+    board.setPosition(g.chess, g.last); updateSide();
+  },
+  hint: async () => {
+    const g = S.game; if (!g || g.thinking || g.over || g.chess.turn() !== g.color) return;
+    const [l] = await engine.analyse(g.chess.fen(), { depth: 12 });
+    if (l) { board.showHint(l.move); g.hints++; }
+  },
+  resign: async () => {
+    const g = S.game; if (!g || g.over) return;
+    if (g.mode === 'free') { S.game = null; render(); return; }
+    if (await confirmSheet('Vuoi abbandonare?', 'La partita conta come persa.', 'Abbandona', true)) finish('loss', 'Abbandono');
+  },
+  showMoment: (b) => {
+    const r = S.review; const ply = Number(b.dataset.ply);
+    const c = new Chess(r.startFen);
+    r.sans.slice(0, ply).forEach((m) => c.move(m));
+    const m = r.key.find((k) => k.ply === ply);
+    S.puzzle = { item: { fen: c.fen(), best: m.bestUci, bestSan: m.best, text: m.text, phase: m.phase, solved: 0 }, index: 0, total: 1, done: false, list: [] };
+    go('train');
+  },
+  shareResult: () => {
+    const r = S.review;
+    share(`${r.label} a Scacco Matto${r.accuracy != null ? ` con precisione ${r.accuracy}%` : ''}. Gioca anche tu:`);
+  },
+  puzzle: () => {
+    const list = S.weak.puzzles.filter((p) => p.solved < 2);
+    if (!list.length) return;
+    S.puzzle = { list, index: 0, total: list.length, item: list[0], done: false };
+    engine.start().catch(() => {});
+    render();
+  },
+  puzzleNext: () => {
+    const p = S.puzzle;
+    if (!p.list || p.index + 1 >= p.list.length) { S.puzzle = null; toast('Allenamento finito. Ottimo lavoro.'); render(); return; }
+    p.index++; p.item = p.list[p.index]; p.done = false; p.ok = null; render();
+  },
+  puzzleReveal: () => { const p = S.puzzle; p.done = true; p.ok = false; render(); },
+  puzzleClose: () => { S.puzzle = null; render(); },
+  rankScope: (b) => { S.rankScope = b.dataset.v; render(); },
+  daily: () => {
+    const d = S.dailyPos; if (!d) return;
+    if (S.dailyDone) return ACTIONS.dailyPractice();
+    newGame({ mode: 'daily', color: d.color, fen: d.fen, botElo: d.botElo, daily: d });
+  },
+  dailyPractice: () => { const d = S.dailyPos; newGame({ mode: 'free', color: d.color, fen: d.fen, botElo: d.botElo }); },
+  invite: () => share('Gioco a scacchi su Scacco Matto: l’avversario cresce con te e c’è una sfida nuova ogni giorno. Entra nella community:'),
+  lvl: (b) => { S.lvl = Number(b.dataset.v); keepForm(); render(); restoreForm(); },
+  av: (b) => { S.av = b.dataset.v; keepForm(); render(); restoreForm(); },
+  register: async (btn) => {
+    const nick = $('#nick').value.trim(); const err = $('[data-err]');
+    if (!$('#consent').checked) { err.textContent = 'Per continuare accetta l’informativa privacy.'; return; }
+    if (!/^[A-Za-z0-9À-ÿ_.\-]{3,20}$/.test(nick)) { err.textContent = 'Il nome deve avere da 3 a 20 caratteri: lettere, numeri, punto, trattino o trattino basso.'; return; }
+    btn.disabled = true; err.textContent = '';
+    try {
+      const r = await api.register(nick, S.lvl || 800, S.av || 'N');
+      setToken(r.token); S.player = r.player;
+      await loadMe();
+      render();
+      showCodeOnce(r.token);
+    } catch (e) { err.textContent = e.message; btn.disabled = false; }
+  },
+  login: async (btn) => {
+    const code = $('#code').value.trim().toUpperCase().replace(/\s+/g, '');
+    const err = $('[data-err2]');
+    if (!/^[A-Z0-9]{5}(-[A-Z0-9]{5}){3}$/.test(code)) { err.textContent = 'Il codice ha 4 gruppi di 5 caratteri separati da trattini.'; return; }
+    btn.disabled = true; setToken(code);
+    try { await loadMe(); render(); toast('Bentornato, ' + S.player.nick); } catch (e) { setToken(null); err.textContent = e.status === 401 ? 'Codice non riconosciuto. Controlla di averlo scritto bene.' : e.message; btn.disabled = false; }
+  },
+  showCode: () => { $('[data-code]').textContent = token(); },
+  copyCode: async () => { try { await navigator.clipboard.writeText(token()); toast('Codice copiato.'); } catch { ACTIONS.showCode(); } },
+  setAv: async (b) => { try { await api.setAvatar(b.dataset.v); S.player.avatar = b.dataset.v; render(); } catch (e) { toast(e.message); } },
+  theme: (b) => { S.settings.board = b.dataset.v; document.documentElement.dataset.board = b.dataset.v; saveLocal(); render(); },
+  sound: (b) => { S.settings.sound = b.dataset.v === '1'; saveLocal(); render(); if (S.settings.sound) sound('move'); },
+  export: async () => {
+    try {
+      const d = await api.exportData();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'scacco-matto-dati.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { toast(e.message); }
+  },
+  logout: async () => {
+    if (!(await confirmSheet('Uscire da questo dispositivo?', 'Il profilo resta attivo. Per rientrare ti servirà il codice personale.', 'Esci'))) return;
+    setToken(null); S.player = null; S.games = []; render();
+  },
+  delete: async () => {
+    if (!(await confirmSheet('Eliminare il profilo?', 'Cancelliamo subito e per sempre nome, livello e partite dai nostri server. Non si può annullare.', 'Elimina per sempre', true))) return;
+    try { await api.deleteMe(); setToken(null); S.player = null; S.games = []; render(); toast('Profilo eliminato.'); } catch (e) { toast(e.message); }
+  },
+};
+let formCache = {};
+const keepForm = () => { formCache = { nick: $('#nick')?.value, consent: $('#consent')?.checked, code: $('#code')?.value }; };
+const restoreForm = () => { if ($('#nick')) $('#nick').value = formCache.nick || ''; if ($('#consent')) $('#consent').checked = !!formCache.consent; if ($('#code')) $('#code').value = formCache.code || ''; };
+
+function showCodeOnce(code) {
+  const d = document.createElement('div');
+  d.className = 'sheet-backdrop';
+  d.innerHTML = `<div class="sheet stack" role="dialog" aria-modal="true" aria-labelledby="c-t"><h2 id="c-t">Benvenuto nel circolo</h2>
+    <p class="small">Questo è il tuo codice personale. Ti serve per usare il profilo su un altro dispositivo: salvalo adesso, per esempio nelle Password di iPhone.</p>
+    <div class="code">${esc(code)}</div>
+    <div class="actions"><button class="btn" data-c="copy">Copia il codice</button><button class="btn btn-primary" data-c="ok">L’ho salvato</button></div></div>`;
+  d.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-c]'); if (!b) return;
+    if (b.dataset.c === 'copy') { try { await navigator.clipboard.writeText(code); toast('Codice copiato.'); } catch { /* selezionalo a mano */ } }
+    else d.remove();
+  });
+  document.body.appendChild(d);
+}
+
+async function loadMe() {
+  const r = await api.me();
+  S.player = r.player; S.games = r.games; S.rank = r.rank; S.dailyDone = r.dailyDone;
+  // Porta nel profilo il livello raggiunto offline la prima volta
+  return r;
+}
+
+/* ---------- Avvio ---------- */
+async function boot() {
+  document.documentElement.dataset.board = S.settings.board;
+  document.querySelectorAll('[data-version]').forEach((v) => { v.textContent = 'v' + VERSION; });
+  const start = (location.hash || '#play').slice(1);
+  S.view = ['play', 'train', 'rank', 'community', 'profile'].includes(start) ? start : 'play';
+  if (token()) { try { await loadMe(); } catch (e) { if (e.status === 401) setToken(null); } }
+  go(S.view);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v !== S.view && ['play', 'train', 'rank', 'community', 'profile'].includes(v)) go(v); });
+window.addEventListener('beforeunload', (e) => { if (S.game && !S.game.over && S.game.mode !== 'free' && S.game.chess.history().length > 1) { e.preventDefault(); e.returnValue = ''; } });
+boot();
