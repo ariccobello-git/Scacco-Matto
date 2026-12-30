@@ -8,10 +8,10 @@ import {
   weakestOpening, topWeakness, eloUpdate,
 } from './coach.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 const SITE = 'https://ariccobello-git.github.io/Scacco-Matto/';
-const THEMES = ['travertino', 'noce', 'ardesia', 'salvia', 'laguna', 'corallo', 'notte', 'classico'];
-const THEME_NAMES = { travertino: 'Travertino', noce: 'Noce', ardesia: 'Ardesia', salvia: 'Salvia', laguna: 'Laguna', corallo: 'Corallo', notte: 'Notte', classico: 'Classico' };
+const THEMES = ['indaco', 'menta', 'cielo', 'corallo', 'lavanda', 'sabbia', 'grafite', 'classico'];
+const THEME_NAMES = { indaco: 'Indaco', menta: 'Menta', cielo: 'Cielo', corallo: 'Corallo', lavanda: 'Lavanda', sabbia: 'Sabbia', grafite: 'Grafite', classico: 'Classico' };
 const AVATARS = ['N', 'B', 'R', 'Q', 'K', 'P'];
 const KIND = { blunder: 'Errore grave', mistake: 'Errore', inaccuracy: 'Imprecisione' };
 const PHASES = ['apertura', 'mediogioco', 'finale'];
@@ -23,7 +23,7 @@ const pieceImg = (a, color = 'w') => `<img src="pieces/${color}${a}.svg" alt="">
 
 const S = {
   view: 'play',
-  settings: { board: 'travertino', sound: true, ...store.get('sm.settings', {}) },
+  settings: { sound: true, ...store.get('sm.settings', {}) },
   local: { elo: 800, games: [], ...store.get('sm.local', {}) },
   weak: store.get('sm.weak'),
   flags: store.get('sm.flags', {}),
@@ -507,7 +507,7 @@ function viewCommunity() {
     </section>
   </div>
   <section class="card stack" data-mt><div class="row between"><h2>Traguardi</h2><span class="muted small">${BADGES.filter((b) => b[3](st, S.flags)).length} di ${BADGES.length}</span></div>
-    <div class="badges">${BADGES.map(([id, t, d, ok]) => `<div class="badge ${ok(st, S.flags) ? 'got' : ''}"><span class="ico" aria-hidden="true">${ok(st, S.flags) ? '♛' : '♙'}</span><b>${t}</b><span class="tiny">${d}</span></div>`).join('')}</div>
+    <div class="badges">${BADGES.map(([id, t, d, ok]) => `<div class="badge ${ok(st, S.flags) ? 'got' : ''}"><span class="ico" aria-hidden="true">${ok(st, S.flags) ? '★' : '☆'}</span><b>${t}</b><span class="tiny">${d}</span></div>`).join('')}</div>
   </section>`;
 }
 afterRender.community = async () => {
@@ -739,6 +739,7 @@ async function loadMe() {
 
 /* ---------- Avvio ---------- */
 async function boot() {
+  if (!THEMES.includes(S.settings.board)) S.settings.board = 'indaco';
   document.documentElement.dataset.board = S.settings.board;
   document.querySelectorAll('[data-version]').forEach((v) => { v.textContent = 'v' + VERSION; });
   const start = (location.hash || '#play').slice(1);

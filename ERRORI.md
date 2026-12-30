@@ -7,3 +7,4 @@
 | 2026-12-30 | Endpoint /api/daily bloccato dal proxy di rete | Filtro esterno sul percorso | Usare /api/daily/ e testare sempre l'API pubblicata |
 | 2026-12-30 | Test browser bloccati dalla CSP | wait_for_function usa eval | Contesto di test con bypass_csp |
 | 2026-12-30 | Sito 404 dopo l'attivazione di Pages | Il repository si chiama Scacco-Matto (maiuscole) e l'indirizzo di Pages distingue maiuscole e minuscole | Leggere il nome esatto dal deployment prima di scrivere i link |
+| 2026-12-30 | Grafica giudicata spenta e troppo classica | Ho seguito troppo l'estetica tradizionale degli scacchi (serif, travertino) | Partire da colori pieni e un carattere moderno; il tema degli scacchi si esprime nei contenuti, non nel vecchio stile |

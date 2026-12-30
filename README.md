@@ -36,4 +36,4 @@ python3 tests/e2e.py           # browser, 6 risoluzioni, chiaro e scuro
 
 ## Licenze
 
-Codice sotto GPL-3.0 (necessaria per Stockfish). Stockfish.js © Nathan Rugg e autori di Stockfish (GPL-3.0). chess.js © Jeff Hlywa (BSD-2). Pezzi “cburnett” di Colin M.L. Burnett (CC BY-SA 3.0 / GPL). Font Fraunces e Instrument Sans (SIL OFL).
+Codice sotto GPL-3.0 (necessaria per Stockfish). Stockfish.js © Nathan Rugg e autori di Stockfish (GPL-3.0). chess.js © Jeff Hlywa (BSD-2). Pezzi “cburnett” di Colin M.L. Burnett (CC BY-SA 3.0 / GPL). Font Instrument Sans (SIL OFL).
