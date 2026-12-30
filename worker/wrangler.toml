@@ -1,0 +1,12 @@
+# Configurazione di riferimento del backend (la chiave SALT è un segreto, mai nel repository)
+name = "scacco-matto"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "scacco-matto"
+database_id = "c39eb023-6631-40fc-9df2-83ae35dd325c"
+
+[triggers]
+crons = ["17 3 * * *"]
