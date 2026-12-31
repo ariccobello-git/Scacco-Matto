@@ -45,5 +45,13 @@ export const api = {
   saveGame: (g) => call('POST', '/api/games', g, true),
   setAvatar: (avatar) => call('POST', '/api/me/avatar', { avatar }, true),
   exportData: () => call('GET', '/api/export', null, true),
+  matches: () => call('GET', '/api/matches', null, true),
+  matchCreate: (color) => call('POST', '/api/matches', { color }, true),
+  matchJoin: (code) => call('POST', '/api/matches/join', { code }, true),
+  match: (id) => call('GET', '/api/matches/' + encodeURIComponent(id), null, true),
+  matchMove: (id, m) => call('POST', '/api/matches/' + encodeURIComponent(id) + '/move', m, true),
+  matchResign: (id) => call('POST', '/api/matches/' + encodeURIComponent(id) + '/resign', {}, true),
+  matchClaim: (id) => call('POST', '/api/matches/' + encodeURIComponent(id) + '/claim', {}, true),
+  matchCancel: (id) => call('DELETE', '/api/matches/' + encodeURIComponent(id), null, true),
   deleteMe: () => call('DELETE', '/api/me', null, true),
 };
