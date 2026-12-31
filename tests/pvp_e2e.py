@@ -36,8 +36,11 @@ with sync_playwright() as p:
     ok('sconfitto vede Hai perso', 'Hai perso' in B.locator('.feedback').inner_text())
     B.screenshot(path='/home/claude/shots/pvp-over.png')
     ok('niente scroll orizzontale', A.evaluate('document.documentElement.scrollWidth - innerWidth') <= 0)
+    # pulizia: elimina i due profili di prova direttamente dall'API
     for pg in (A, B):
-        pg.goto(U + '#profile'); pg.wait_for_timeout(800); pg.click('[data-act=delete]'); pg.click('[data-x="1"]'); pg.wait_for_timeout(1500)
+        st = pg.evaluate("""async () => { const t = JSON.parse(localStorage.getItem('sm.token'));
+          const r = await fetch('https://scacco-matto.iprism-red74.workers.dev/api/me', { method: 'DELETE', headers: { Authorization: 'Bearer ' + t } }); return r.status; }""")
+        ok('profilo di prova eliminato', st == 200, st)
     br.close()
 ok('nessun errore js', not errs, errs[:5])
 sys.exit(1 if fails else 0)
