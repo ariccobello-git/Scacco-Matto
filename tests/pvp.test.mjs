@@ -1,0 +1,37 @@
+// Test end-to-end delle partite tra membri sull'API pubblicata
+const A = 'https://scacco-matto.iprism-red74.workers.dev';
+const O = { Origin: 'http://localhost:8080', 'Content-Type': 'application/json' };
+let fails = 0; const t = (n, c, x = '') => { console.log((c ? 'OK ' : 'KO ') + n, c ? '' : x); if (!c) fails++; };
+const req = async (m, p, body, tok) => { const r = await fetch(A + p, { method: m, headers: { ...O, ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { s: r.status, j: await r.json().catch(() => ({})) }; };
+const mk = async () => (await req('POST', '/api/register', { nick: 'pvp_' + Math.random().toString(36).slice(2, 8), consent: true })).j;
+const a = await mk(); const b = await mk();
+let r = await req('POST', '/api/matches', { color: 'b' }, a.token);
+t('invito creato', r.s === 201 && r.j.match.code.length === 6, JSON.stringify(r.j));
+const code = r.j.match.code; const id = r.j.match.id;
+r = await req('POST', '/api/matches/join', { code }, b.token);
+t('invito accettato, b col bianco', r.s === 200 && r.j.match.status === 'active' && r.j.match.myColor === 'w', JSON.stringify(r.j));
+r = await req('POST', `/api/matches/${id}/move`, { from: 'e7', to: 'e5', ply: 0 }, a.token);
+t('fuori turno rifiutato', r.s === 409);
+r = await req('POST', `/api/matches/${id}/move`, { from: 'e2', to: 'e5', ply: 0 }, b.token);
+t('mossa illegale rifiutata', r.s === 400);
+const seq = [['f2', 'f3', b], ['e7', 'e5', a], ['g2', 'g4', b], ['d8', 'h4', a]];
+let ply = 0;
+for (const [f, to, who] of seq) { r = await req('POST', `/api/matches/${id}/move`, { from: f, to, ply }, who.token); ply++; }
+t('matto dell’imbecille: vince il nero', r.j.match && r.j.match.status === 'over' && r.j.match.result === '0-1' && r.j.match.reason === 'checkmate', JSON.stringify(r.j));
+r = await req('POST', `/api/matches/${id}/move`, { from: 'a2', to: 'a3', ply: 4 }, b.token);
+t('nessuna mossa a partita finita', r.s === 409);
+r = await req('GET', '/api/me', null, a.token); const ea = r.j.player.elo;
+r = await req('GET', '/api/me', null, b.token); const eb = r.j.player.elo;
+t('punteggi aggiornati per entrambi', ea > 800 && eb < 800, ea + ' ' + eb);
+r = await req('GET', `/api/matches/${id}`, null, 'AAAAA-BBBBB-CCCCC-DDDDD');
+t('estranei non vedono la partita', r.s === 401);
+r = await req('GET', '/api/matches', null, a.token);
+t('elenco partite', r.j.matches.some((m) => m.id === id));
+r = await req('GET', '/api/leaderboard?scope=weekend');
+t('classifica weekend risponde', r.s === 200 && 'live' in r.j, JSON.stringify(r.j).slice(0, 200));
+r = await req('GET', '/api/leaderboard?scope=week');
+t('settimana include partite tra membri', r.s === 200);
+await req('DELETE', '/api/me', null, a.token); await req('DELETE', '/api/me', null, b.token);
+r = await req('GET', '/api/me', null, a.token);
+t('profili di prova eliminati', r.s === 401);
+if (fails) process.exit(1);

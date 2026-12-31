@@ -9,7 +9,10 @@ Scacchi nel browser con un avversario che cresce insieme a te, ti spiega gli err
 - **Livello adattivo**: un punteggio Elo calcolato dal server dopo ogni partita classificata; l’avversario gioca circa 70 punti sopra di te, si ammorbidisce dopo tre sconfitte e alza il livello dopo tre vittorie.
 - **Gioco umano**: Stockfish 17.1 (WebAssembly, sul dispositivo) valuta più mosse; il bot ne sceglie una con probabilità che dipende dal livello e sbaglia di più nelle posizioni complicate.
 - **Punti deboli**: ogni errore viene classificato per fase e per tipo e diventa un esercizio; col nero l’avversario ti porta nell’apertura dove fai meno punti.
-- **Leggende**: 9 partite storiche verificate mossa per mossa (Morphy, Anderssen, Fischer, Kasparov, Deep Blue…), da guardare con commenti o da rigiocare indovinando le mosse del campione.
+- **Sfida un amico**: invito via link (anche su WhatsApp), ognuno muove dal suo telefono; il server valida ogni mossa e aggiorna il livello di entrambi.
+- **Torneo del weekend**: punti su tutte le partite classificate di sabato e domenica (vittoria 2, patta 1, doppi dopo due vittorie di fila).
+- **Italiano e inglese**: selettore lingua nel profilo; l’inglese è proposto in automatico ai browser non italiani.
+- **Leggende**: 12 partite storiche verificate mossa per mossa (Morphy, Anderssen, Fischer, Kasparov, Deep Blue, Carlsen…), da guardare con commenti o da rigiocare indovinando le mosse del campione.
 - **Revisione**: precisione, andamento della partita e spiegazione in italiano dei tre momenti chiave.
 
 ## Struttura
@@ -34,6 +37,10 @@ node tests/coach.test.mjs      # bot umano e revisione
 node tests/legends.test.mjs    # partite storiche legali e con il finale corretto
 python3 tests/legends_e2e.py   # sezione Leggende nel browser
 node tests/api.test.mjs        # API pubblicate
+node tests/pvp.test.mjs        # partite tra membri sull’API
+node tests/matches.test.mjs    # calendario e punteggio del torneo
+python3 tests/pvp_e2e.py       # due giocatori in due browser
+python3 tests/i18n_e2e.py      # versione inglese
 python3 tests/e2e.py           # browser, 6 risoluzioni, chiaro e scuro
 ```
 

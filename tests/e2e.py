@@ -12,7 +12,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     for (w, h) in SIZES:
         for scheme in ('light', 'dark'):
-            ctx = b.new_context(viewport={'width': w, 'height': h}, color_scheme=scheme, device_scale_factor=1)
+            ctx = b.new_context(locale='it-IT', viewport={'width': w, 'height': h}, color_scheme=scheme, device_scale_factor=1)
             pg = ctx.new_page()
             pg.on('console', lambda m: errors.append(f'{w}:{m.text}') if m.type == 'error' else None)
             pg.on('pageerror', lambda e: errors.append(f'{w}:{e}'))
@@ -23,7 +23,7 @@ with sync_playwright() as p:
                 if scheme == 'light' or view == 'play': pg.screenshot(path=f'/home/claude/shots/{w}-{scheme}-{view}.png', full_page=True)
             ctx.close()
     # Partita completa di prova a 390
-    ctx = b.new_context(viewport={'width': 390, 'height': 844}, bypass_csp=True); pg = ctx.new_page()
+    ctx = b.new_context(locale='it-IT', viewport={'width': 390, 'height': 844}, bypass_csp=True); pg = ctx.new_page()
     pg.on('pageerror', lambda e: errors.append(f'game:{e}'))
     pg.goto(URL + '#play'); pg.wait_for_timeout(500)
     pg.click('[data-act=setColor][data-v=w]'); pg.click('[data-act=start]'); pg.wait_for_timeout(500)

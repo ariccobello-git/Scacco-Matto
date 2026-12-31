@@ -8,8 +8,9 @@ import {
   weakestOpening, topWeakness, eloUpdate,
 } from './coach.js';
 import { LEGENDS } from './legends.data.js';
+import { startI18n, t, getLang } from './i18n.js';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 const SITE = 'https://ariccobello-git.github.io/Scacco-Matto/';
 const THEMES = ['indaco', 'menta', 'cielo', 'corallo', 'lavanda', 'sabbia', 'grafite', 'classico'];
 const THEME_NAMES = { indaco: 'Indaco', menta: 'Menta', cielo: 'Cielo', corallo: 'Corallo', lavanda: 'Lavanda', sabbia: 'Sabbia', grafite: 'Grafite', classico: 'Classico' };
@@ -103,6 +104,7 @@ function ring(elo, opp) {
 
 function viewPlay() {
   const g = S.game;
+  if (!g && S.match) return matchHtml();
   if (!g) {
     const opp = nextBotElo(myElo(), myGames());
     const weak = weakestOpening(S.weak);
@@ -133,6 +135,7 @@ function viewPlay() {
         ${!S.player ? '<p class="tiny muted">Puoi giocare subito. Per entrare in classifica <button class="linkish" data-nav="profile">entra nella community</button>.</p>' : ''}
       </section>
     </div>
+    ${friendsHtml()}
     ${S.review ? reviewHtml() : recentHtml()}
     <p class="version" data-version>v${VERSION}</p>`;
   }
@@ -375,6 +378,190 @@ afterRender.play = () => {
   document.querySelectorAll('[data-w]').forEach((i) => { i.style.width = i.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach((i) => { i.style.height = Math.max(2, i.dataset.h) + '%'; });
 };
+
+
+/* ---------- Partite tra membri ---------- */
+const REASONS = { checkmate: 'Scacco matto', resign: 'Abbandono', timeout: 'Avversario inattivo', stalemate: 'Stallo', repetition: 'Ripetizione di posizione', material: 'Materiale insufficiente', fifty: 'Regola delle 50 mosse' };
+const opponentOf = (m) => (m.myColor === 'w' ? m.black : m.white);
+
+function friendsHtml() {
+  if (!S.player) {
+    return `<section class="card stack" data-mt><div class="row between"><h2>Sfida un amico</h2><span class="pill coral">Nuovo</span></div>
+      <p class="small muted">Gioca contro chi vuoi con un link: ognuno muove dal suo telefono, quando vuole. Il server controlla ogni mossa.</p>
+      <button class="btn" data-nav="profile">Crea il profilo per sfidare gli amici</button></section>`;
+  }
+  const list = S.matches || [];
+  const rows = list.map((m) => {
+    const o = opponentOf(m);
+    const myTurn = m.status === 'active' && m.turn === m.myColor;
+    const label = m.status === 'open' ? 'In attesa dell’amico' : m.status === 'over' ? (m.result === '1/2-1/2' ? 'Patta' : (m.result === '1-0') === (m.myColor === 'w') ? 'Hai vinto' : 'Hai perso') : myTurn ? 'Tocca a te' : 'Tocca all’avversario';
+    return `<li><span class="pos">${myTurn ? '<span class="pill coral">!</span>' : ''}</span><span class="avatar">${pieceImg(esc(o ? o.avatar : 'N'), m.myColor === 'w' ? 'b' : 'w')}</span>
+      <span class="nm">${o ? esc(o.nick) : 'Invito ' + esc(m.code)}<br><span class="tiny muted">${label} · ${Math.ceil(m.plies / 2)} mosse</span></span>
+      <button class="btn" data-act="matchOpen" data-id="${m.id}">${myTurn ? 'Gioca' : 'Apri'}</button></li>`;
+  }).join('');
+  return `<section class="card stack" data-mt><div class="row between"><h2>Sfida un amico</h2><span class="pill coral">Nuovo</span></div>
+    <p class="small muted">Crea un invito e mandalo su WhatsApp: ognuno muove dal suo telefono, anche in momenti diversi. Il server controlla ogni mossa e aggiorna il livello di entrambi.</p>
+    <div class="actions"><button class="btn btn-primary" data-act="matchCreate">Crea un invito</button></div>
+    <div class="row"><input id="mcode" class="input" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Codice invito"><button class="btn" data-act="matchJoin">Entra</button></div>
+    ${rows ? `<ul class="list">${rows}</ul>` : ''}</section>`;
+}
+
+function matchHtml() {
+  const M = S.match; const m = M.data;
+  const me = { nick: S.player.nick, elo: S.player.elo, avatar: S.player.avatar };
+  const o = opponentOf(m);
+  const oc = m.myColor === 'w' ? 'b' : 'w';
+  const myTurn = m.status === 'active' && M.chess.turn() === m.myColor;
+  const status = m.status === 'open' ? 'In attesa' : m.status === 'over' ? 'Finita' : myTurn ? 'Tocca a te' : 'Tocca all’avversario';
+  const res = m.status === 'over' ? (m.result === '1/2-1/2' ? 'Patta' : (m.result === '1-0') === (m.myColor === 'w') ? 'Hai vinto' : 'Hai perso') : '';
+  return `<div class="play">
+    <div class="board-wrap">
+      <div class="player-strip"><div class="avatar">${pieceImg(esc(o ? o.avatar : 'N'), oc)}</div><div class="who"><b>${o ? esc(o.nick) + ` <span class="muted num">${o.elo}</span>` : 'In attesa dell’amico'}</b><span class="cap" data-cap="${m.myColor}"></span></div>
+        ${m.status === 'active' && !myTurn ? '<span class="thinking" aria-label="In attesa della mossa"><i></i><i></i><i></i></span>' : ''}</div>
+      <div id="board"></div>
+      <div class="player-strip"><div class="avatar">${pieceImg(esc(me.avatar), m.myColor)}</div><div class="who"><b>${esc(me.nick)} <span class="muted num">${me.elo}</span></b><span class="cap" data-cap="${oc}"></span></div></div>
+    </div>
+    <aside class="side"><section class="card stack">
+      <div class="row between"><h2>Partita con un amico</h2><span class="pill${myTurn ? ' coral' : ''}">${status}</span></div>
+      ${m.status === 'open' ? `<p class="small">Manda questo invito al tuo amico. La partita parte appena lo apre.</p><div class="code">${esc(m.code)}</div>
+        <div class="actions"><button class="btn btn-primary" data-act="matchShare"><svg><use href="#i-share"/></svg>Invia l’invito</button><button class="btn btn-danger" data-act="matchCancel">Annulla l’invito</button></div>` : ''}
+      ${m.status === 'over' ? `<div class="feedback ${res === 'Hai vinto' ? 'good' : res === 'Patta' ? 'mid' : 'bad'}"><b>${res}</b>${esc(REASONS[m.reason] || '')}</div>` : ''}
+      ${m.status === 'active' ? `<p class="small muted">${myTurn ? 'Fai la tua mossa: il tuo amico la vedrà subito.' : 'Puoi chiudere l’app: la partita resta qui e la ritrovi in Gioca.'}</p>` : ''}
+      <div class="moves" data-moves aria-label="Mosse"></div>
+      <div class="actions">
+        <button class="btn" data-act="matchClose"><svg><use href="#i-prev"/></svg>Tutte le partite</button>
+        <button class="btn" data-act="flip" aria-label="Gira la scacchiera"><svg><use href="#i-flip"/></svg>Gira</button>
+        ${m.status === 'active' ? '<button class="btn btn-danger" data-act="matchResign"><svg><use href="#i-flag"/></svg>Abbandona</button>' : ''}
+        ${m.canClaim ? '<button class="btn" data-act="matchClaim">Chiedi la vittoria</button>' : ''}
+      </div>
+    </section></aside></div>`;
+}
+
+function matchSide() {
+  const M = S.match; if (!M || S.view !== 'play' || S.game) return;
+  const hist = M.chess.history();
+  const cells = [];
+  for (let i = 0; i < hist.length; i += 2) cells.push(`<span class="n">${i / 2 + 1}.</span><span${i === hist.length - 1 ? ' class="cur"' : ''}>${esc(hist[i])}</span><span${i + 1 === hist.length - 1 ? ' class="cur"' : ''}>${esc(hist[i + 1] || '')}</span>`);
+  const mv = $('[data-moves]'); if (mv) { mv.innerHTML = cells.join(''); mv.scrollTop = mv.scrollHeight; }
+  document.querySelectorAll('[data-cap]').forEach((el) => { el.textContent = captured(M.chess, el.dataset.cap).split('').map((t) => SYM[t]).join(''); });
+}
+
+function matchSet(data) {
+  const prev = S.match && S.match.data ? S.match.data.plies + S.match.data.status : '';
+  const chess = new Chess(); if (data.pgn) chess.loadPgn(data.pgn);
+  const h = chess.history({ verbose: true }).slice(-1)[0];
+  S.match = { ...(S.match || {}), data, chess, last: h ? { from: h.from, to: h.to } : null };
+  return data.plies + data.status !== prev;
+}
+
+function renderMatch(animate = false) {
+  if (S.view !== 'play' || S.game || !S.match) return;
+  render();
+  if (animate && S.match.last) board.setPosition(S.match.chess, S.match.last, S.match.last.from);
+}
+
+function matchPoll() {
+  clearTimeout(S.matchTimer);
+  const M = S.match;
+  if (!M || M.data.status === 'over') return;
+  // continua a controllare anche se la scacchiera è già finita ma il server non ha ancora chiuso la partita
+  const waiting = M.data.status === 'open' || M.chess.turn() !== M.data.myColor || M.chess.isGameOver();
+  if (!waiting) return;
+  S.matchTimer = setTimeout(async () => {
+    if (!S.match || S.match.data.id !== M.data.id) return;
+    if (document.visibilityState === 'visible' && S.view === 'play') {
+      try {
+        const r = await api.match(M.data.id);
+        const moved = r.match.plies !== M.data.plies;
+        if (matchSet(r.match)) { if (moved) sound('move'); renderMatch(moved); if (r.match.status === 'over') { await loadMe(); renderMatch(); } }
+      } catch { /* rete assente: riprovo */ }
+    }
+    matchPoll();
+  }, 2500);
+}
+
+async function matchUserMove({ from, to, promotion }) {
+  const M = S.match; const m = M.data;
+  if (m.status !== 'active' || M.chess.turn() !== m.myColor) return;
+  let mv;
+  try { mv = M.chess.move({ from, to, promotion }); } catch { return; }
+  M.last = { from: mv.from, to: mv.to };
+  board.setPosition(M.chess, M.last, mv.from); sound(M.chess.inCheck() ? 'check' : mv.captured ? 'capture' : 'move'); matchSide();
+  try {
+    const r = await api.matchMove(m.id, { from, to, promotion, ply: m.plies });
+    matchSet(r.match);
+    if (r.match.status === 'over') { sound('end'); await loadMe(); }
+    renderMatch(); matchPoll();
+  } catch (e) {
+    toast(e.message);
+    try { const r = await api.match(m.id); matchSet(r.match); } catch { /* niente */ }
+    renderMatch(); matchPoll();
+  }
+}
+
+const _apPlay = afterRender.play;
+afterRender.play = () => {
+  if (!S.game && S.match) {
+    const M = S.match;
+    board = new Board($('#board'), {
+      onMove: (mv) => matchUserMove(mv),
+      canMove: () => M.data.status === 'active' && M.chess.turn() === M.data.myColor,
+    });
+    board.setOrientation(M.flipped ? (M.data.myColor === 'w' ? 'b' : 'w') : M.data.myColor);
+    board.setPosition(M.chess, M.last);
+    matchSide(); matchPoll();
+    return;
+  }
+  _apPlay();
+  if (!S.game && S.player) refreshMatches();
+};
+
+let matchesLoading = false;
+async function refreshMatches() {
+  if (matchesLoading) return; matchesLoading = true;
+  try {
+    const r = await api.matches();
+    const changed = JSON.stringify(r.matches.map((m) => [m.id, m.plies, m.status])) !== JSON.stringify((S.matches || []).map((m) => [m.id, m.plies, m.status]));
+    S.matches = r.matches;
+    if (changed && S.view === 'play' && !S.game && !S.match) { const keep = $('#mcode') ? $('#mcode').value : ''; render(); if ($('#mcode')) $('#mcode').value = keep; }
+  } catch { /* offline */ } finally { matchesLoading = false; }
+}
+
+async function openMatch(id) {
+  try { const r = await api.match(id); S.match = null; matchSet(r.match); go('play'); } catch (e) { toast(e.message); }
+}
+
+async function joinCode(code) {
+  try { const r = await api.matchJoin(code); S.match = null; matchSet(r.match); go('play'); toast('Partita iniziata. In bocca al lupo!'); }
+  catch (e) { toast(e.message); }
+}
+
+Object.assign(ACTIONS_EXTRA, {
+  matchCreate: async (b) => {
+    b.disabled = true;
+    try { const r = await api.matchCreate(S.setup && S.setup.color !== 'random' ? S.setup.color : 'random'); S.match = null; matchSet(r.match); go('play'); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  },
+  matchJoin: () => {
+    const code = ($('#mcode').value || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Il codice ha 6 caratteri.'); return; }
+    joinCode(code);
+  },
+  matchOpen: (b) => openMatch(b.dataset.id),
+  matchClose: () => { clearTimeout(S.matchTimer); S.match = null; render(); },
+  matchShare: () => share(`${S.player.nick} ti sfida a scacchi su Scacco Matto. Apri il link per giocare (codice ${S.match.data.code}):`, SITE + '#sfida=' + S.match.data.code),
+  matchCancel: async () => {
+    if (!(await confirmSheet('Annullare l’invito?', 'Il link non funzionerà più.', 'Annulla l’invito', true))) return;
+    try { await api.matchCancel(S.match.data.id); S.match = null; S.matches = null; render(); } catch (e) { toast(e.message); }
+  },
+  matchResign: async () => {
+    if (!(await confirmSheet('Vuoi abbandonare?', 'La partita conta come persa e il tuo amico vince.', 'Abbandona', true))) return;
+    try { const r = await api.matchResign(S.match.data.id); matchSet(r.match); await loadMe(); renderMatch(); } catch (e) { toast(e.message); }
+  },
+  matchClaim: async () => {
+    try { const r = await api.matchClaim(S.match.data.id); matchSet(r.match); await loadMe(); renderMatch(); } catch (e) { toast(e.message); }
+  },
+});
 
 /* ---------- Allenati ---------- */
 function viewTrain() {
@@ -627,8 +814,8 @@ Object.assign(ACTIONS_EXTRA, {
 /* ---------- Classifica ---------- */
 function viewRank() {
   S.rankScope = S.rankScope || 'all';
-  const tabs = [['all', 'Generale'], ['week', 'Settimana'], ['daily', 'Sfida di oggi']];
-  return `<div class="view-head"><div><h1>Classifica</h1><p class="muted">${S.rankScope === 'week' ? 'Chi è cresciuto di più negli ultimi 7 giorni (almeno 3 partite).' : S.rankScope === 'daily' ? 'Chi ha vinto la sfida di oggi con meno mosse.' : 'Il livello di tutti i membri della community.'}</p></div></div>
+  const tabs = [['all', 'Generale'], ['weekend', 'Weekend'], ['week', 'Settimana'], ['daily', 'Oggi']];
+  return `<div class="view-head"><div><h1>Classifica</h1><p class="muted">${S.rankScope === 'week' ? 'Chi è cresciuto di più negli ultimi 7 giorni (almeno 3 partite).' : S.rankScope === 'daily' ? 'Chi ha vinto la sfida di oggi con meno mosse.' : S.rankScope === 'weekend' ? 'Torneo del weekend: ogni partita classificata di sabato e domenica vale punti. Vittoria 2, patta 1; dopo due vittorie di fila i punti raddoppiano.' : 'Il livello di tutti i membri della community.'}</p></div></div>
   <div class="seg" role="group" aria-label="Classifica">${tabs.map(([v, l]) => `<button type="button" data-act="rankScope" data-v="${v}" aria-pressed="${S.rankScope === v}">${l}</button>`).join('')}</div>
   <section class="card" data-mt data-ranklist><p class="muted small">Carico la classifica…</p></section>`;
 }
@@ -639,11 +826,12 @@ afterRender.rank = async () => {
   try {
     const r = await api.leaderboard(scope);
     if (S.view !== 'rank' || S.rankScope !== scope) return;
-    if (!r.rows.length) { box.innerHTML = `<div class="empty">Ancora nessuno qui. ${scope === 'daily' ? 'Gioca la sfida di oggi e apri la classifica.' : 'Gioca una partita classificata per comparire.'}</div>`; return; }
-    box.innerHTML = `<ol class="list">${r.rows.map((x, i) => `<li class="${S.player && x.nick === S.player.nick ? 'me' : ''}">
+    const wk = scope === 'weekend' ? `<p class="small mt0"><span class="pill ${r.live ? 'coral' : ''}">${r.live ? 'In corso' : 'Concluso'}</span> ${r.live ? 'fino a domenica a mezzanotte' : 'Il prossimo torneo inizia sabato'} · ${new Date(r.start).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}</p>` : '';
+    if (!r.rows.length) { box.innerHTML = `${wk}<div class="empty">Ancora nessuno qui. ${scope === 'daily' ? 'Gioca la sfida di oggi e apri la classifica.' : scope === 'weekend' ? 'Gioca partite classificate di sabato o domenica per entrare nel torneo.' : 'Gioca una partita classificata per comparire.'}</div>`; return; }
+    box.innerHTML = `${wk}<ol class="list">${r.rows.map((x, i) => `<li class="${S.player && x.nick === S.player.nick ? 'me' : ''}">
       <span class="pos ${i < 3 ? 'top' : ''}">${i + 1}</span><span class="avatar">${pieceImg(esc(x.avatar) || 'N')}</span>
-      <span class="nm">${esc(x.nick)}<br><span class="tiny muted">${scope === 'all' ? `${x.games} partite` : scope === 'week' ? `${x.n} partite · livello ${x.elo}` : `${x.result === 'win' ? 'vinta' : x.result === 'draw' ? 'patta' : 'persa'}${x.accuracy != null ? ` · precisione ${x.accuracy}%` : ''}`}</span></span>
-      <span class="val">${scope === 'all' ? x.elo : scope === 'week' ? (x.delta > 0 ? '+' : '') + x.delta : Math.ceil(x.plies / 2) + ' mosse'}</span></li>`).join('')}</ol>`;
+      <span class="nm">${esc(x.nick)}<br><span class="tiny muted">${scope === 'all' ? `${x.games} partite` : scope === 'week' || scope === 'weekend' ? `${x.n} partite · livello ${x.elo}${x.fire ? ' · in serie' : ''}` : `${x.result === 'win' ? 'vinta' : x.result === 'draw' ? 'patta' : 'persa'}${x.accuracy != null ? ` · precisione ${x.accuracy}%` : ''}`}</span></span>
+      <span class="val">${scope === 'all' ? x.elo : scope === 'weekend' ? x.points + ' pt' : scope === 'week' ? (x.delta > 0 ? '+' : '') + x.delta : Math.ceil(x.plies / 2) + ' mosse'}</span></li>`).join('')}</ol>`;
   } catch (e) {
     box.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
@@ -682,6 +870,9 @@ function viewCommunity() {
       <button class="btn btn-block" data-act="invite"><svg><use href="#i-share"/></svg>Invita un amico</button>
     </section>
   </div>
+  <section class="card stack" data-mt><div class="row between"><h2>Torneo del weekend</h2><span class="pill coral">Sabato e domenica</span></div>
+    <p class="small muted">Tutte le partite classificate del weekend, contro l’avversario o contro gli amici, valgono punti: vittoria 2, patta 1. Dopo due vittorie di fila sei in serie e i punti raddoppiano finché non perdi o pareggi.</p>
+    <div class="actions"><button class="btn" data-act="weekendRank">Vedi la classifica del torneo</button></div></section>
   <section class="card stack" data-mt><div class="row between"><h2>Traguardi</h2><span class="muted small">${BADGES.filter((b) => b[3](st, S.flags)).length} di ${BADGES.length}</span></div>
     <div class="badges">${BADGES.map(([id, t, d, ok]) => `<div class="badge ${ok(st, S.flags) ? 'got' : ''}"><span class="ico" aria-hidden="true">${ok(st, S.flags) ? '★' : '☆'}</span><b>${t}</b><span class="tiny">${d}</span></div>`).join('')}</div>
   </section>`;
@@ -712,6 +903,8 @@ function viewProfile() {
     <div class="themes" role="group" aria-label="Tema della scacchiera">${THEMES.map((t) => `<button type="button" class="theme" data-act="theme" data-v="${t}" aria-pressed="${S.settings.board === t}"><span class="sw" data-sw="${t}"><i></i><i></i></span>${THEME_NAMES[t]}</button>`).join('')}</div>
     <div class="row between"><span class="row"><svg width="22" height="22" aria-hidden="true"><use href="#i-sound"/></svg>Suoni</span>
       <div class="seg" role="group" aria-label="Suoni"><button type="button" data-act="sound" data-v="1" aria-pressed="${S.settings.sound}">Sì</button><button type="button" data-act="sound" data-v="0" aria-pressed="${!S.settings.sound}">No</button></div></div>
+    <div class="row between"><span>Lingua</span>
+      <div class="seg" role="group" aria-label="Lingua"><button type="button" data-act="lang" data-v="it" aria-pressed="${getLang() === 'it'}">Italiano</button><button type="button" data-act="lang" data-v="en" aria-pressed="${getLang() === 'en'}">English</button></div></div>
   </section>`;
   if (!p) {
     return `<div class="view-head"><div><h1>Entra nella community</h1><p class="muted">Scegli solo un nome. Niente email, niente password, niente pubblicità.</p></div></div>
@@ -719,7 +912,7 @@ function viewProfile() {
       <section class="card stack"><h2>Crea il tuo profilo</h2>
         <div class="field"><label for="nick">Nome in classifica</label><input id="nick" class="input" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="es. Torre_Romana"></div>
         <div class="field"><span class="small"><b>Il tuo livello di partenza</b></span>
-          <div class="seg" role="group" aria-label="Livello di partenza">${[[400, 'Inizio'], [800, 'Base'], [1200, 'Club'], [1600, 'Esperto']].map(([v, l]) => `<button type="button" data-act="lvl" data-v="${v}" aria-pressed="${(S.lvl || 800) === v}">${l}</button>`).join('')}</div></div>
+          <div class="seg" role="group" aria-label="Livello di partenza">${[[400, 'Principiante'], [800, 'Base'], [1200, 'Club'], [1600, 'Esperto']].map(([v, l]) => `<button type="button" data-act="lvl" data-v="${v}" aria-pressed="${(S.lvl || 800) === v}">${l}</button>`).join('')}</div></div>
         <div class="field"><span class="small"><b>Simbolo</b></span><div class="avatars">${AVATARS.map((a) => `<button type="button" data-act="av" data-v="${a}" aria-pressed="${(S.av || 'N') === a}" aria-label="Simbolo ${a}">${pieceImg(a)}</button>`).join('')}</div></div>
         <label class="check"><input type="checkbox" id="consent"><span>Ho almeno 14 anni e ho letto l’<a href="privacy.html">informativa privacy</a>. Il mio nome e i risultati saranno visibili in classifica.</span></label>
         <p class="err" data-err></p>
@@ -776,11 +969,12 @@ function confirmSheet(title, text, okLabel, danger = false) {
   });
 }
 
-async function share(text) {
-  const data = { title: 'Scacco Matto', text, url: SITE };
+async function share(text0, url = SITE) {
+  const text = t(text0);
+  const data = { title: 'Scacco Matto', text, url };
   try {
     if (navigator.share) { await navigator.share(data); return; }
-    await navigator.clipboard.writeText(`${text} ${SITE}`);
+    await navigator.clipboard.writeText(`${text} ${url}`);
     toast('Link copiato. Incollalo dove vuoi.');
   } catch { /* condivisione annullata */ }
 }
@@ -791,7 +985,11 @@ const ACTIONS = {
   setMode: (b) => { S.setup.mode = b.dataset.v; render(); },
   start: () => newGame({ mode: S.setup.mode, color: S.setup.color, botElo: nextBotElo(myElo(), myGames()) }),
   again: () => { S.review = null; ACTIONS.start(); },
-  flip: () => { const g = S.game; g.flipped = !g.flipped; board.setOrientation(g.flipped ? (g.color === 'w' ? 'b' : 'w') : g.color); },
+  flip: () => {
+    const g = S.game || null;
+    if (g) { g.flipped = !g.flipped; board.setOrientation(g.flipped ? (g.color === 'w' ? 'b' : 'w') : g.color); return; }
+    const M = S.match; if (M) { M.flipped = !M.flipped; board.setOrientation(M.flipped ? (M.data.myColor === 'w' ? 'b' : 'w') : M.data.myColor); }
+  },
   undo: () => {
     const g = S.game; if (!g || g.thinking || g.over) return;
     g.chess.undo(); if (g.chess.turn() !== g.color) g.chess.undo();
@@ -836,6 +1034,7 @@ const ACTIONS = {
   puzzleReveal: () => { const p = S.puzzle; p.done = true; p.ok = false; render(); },
   puzzleClose: () => { S.puzzle = null; render(); },
   rankScope: (b) => { S.rankScope = b.dataset.v; render(); },
+  weekendRank: () => { S.rankScope = 'weekend'; go('rank'); },
   daily: () => {
     const d = S.dailyPos; if (!d) return;
     if (S.dailyDone) return ACTIONS.dailyPractice();
@@ -856,6 +1055,7 @@ const ACTIONS = {
       await loadMe();
       render();
       showCodeOnce(r.token);
+      const pend = store.get('sm.invite'); if (pend) { store.del('sm.invite'); joinCode(pend); }
     } catch (e) { err.textContent = e.message; btn.disabled = false; }
   },
   login: async (btn) => {
@@ -863,12 +1063,13 @@ const ACTIONS = {
     const err = $('[data-err2]');
     if (!/^[A-Z0-9]{5}(-[A-Z0-9]{5}){3}$/.test(code)) { err.textContent = 'Il codice ha 4 gruppi di 5 caratteri separati da trattini.'; return; }
     btn.disabled = true; setToken(code);
-    try { await loadMe(); render(); toast('Bentornato, ' + S.player.nick); } catch (e) { setToken(null); err.textContent = e.status === 401 ? 'Codice non riconosciuto. Controlla di averlo scritto bene.' : e.message; btn.disabled = false; }
+    try { await loadMe(); render(); toast('Bentornato, ' + S.player.nick); const pend = store.get('sm.invite'); if (pend) { store.del('sm.invite'); joinCode(pend); } } catch (e) { setToken(null); err.textContent = e.status === 401 ? 'Codice non riconosciuto. Controlla di averlo scritto bene.' : e.message; btn.disabled = false; }
   },
   showCode: () => { $('[data-code]').textContent = token(); },
   copyCode: async () => { try { await navigator.clipboard.writeText(token()); toast('Codice copiato.'); } catch { ACTIONS.showCode(); } },
   setAv: async (b) => { try { await api.setAvatar(b.dataset.v); S.player.avatar = b.dataset.v; render(); } catch (e) { toast(e.message); } },
   theme: (b) => { S.settings.board = b.dataset.v; document.documentElement.dataset.board = b.dataset.v; saveLocal(); render(); },
+  lang: (b) => { S.settings.lang = b.dataset.v; saveLocal(); location.reload(); },
   sound: (b) => { S.settings.sound = b.dataset.v === '1'; saveLocal(); render(); if (S.settings.sound) sound('move'); },
   export: async () => {
     try {
@@ -880,7 +1081,7 @@ const ACTIONS = {
   },
   logout: async () => {
     if (!(await confirmSheet('Uscire da questo dispositivo?', 'Il profilo resta attivo. Per rientrare ti servirà il codice personale.', 'Esci'))) return;
-    setToken(null); S.player = null; S.games = []; render();
+    setToken(null); S.player = null; S.games = []; S.match = null; S.matches = null; render();
   },
   delete: async () => {
     if (!(await confirmSheet('Eliminare il profilo?', 'Cancelliamo subito e per sempre nome, livello e partite dai nostri server. Non si può annullare.', 'Elimina per sempre', true))) return;
@@ -915,13 +1116,21 @@ async function loadMe() {
 
 /* ---------- Avvio ---------- */
 async function boot() {
+  startI18n();
   if (!THEMES.includes(S.settings.board)) S.settings.board = 'indaco';
   document.documentElement.dataset.board = S.settings.board;
   document.querySelectorAll('[data-version]').forEach((v) => { v.textContent = 'v' + VERSION; });
-  const start = (location.hash || '#play').slice(1);
+  const inv = (location.hash.match(/sfida=([A-Za-z0-9]{6})/) || [])[1];
+  if (inv) { store.set('sm.invite', inv.toUpperCase()); history.replaceState(null, '', '#play'); }
+  const start = inv ? 'play' : (location.hash || '#play').slice(1);
   S.view = ['play', 'train', 'legends', 'rank', 'community', 'profile'].includes(start) ? start : 'play';
   if (token()) { try { await loadMe(); } catch (e) { if (e.status === 401) setToken(null); } }
   go(S.view);
+  const pending = store.get('sm.invite');
+  if (pending) {
+    if (S.player) { store.del('sm.invite'); joinCode(pending); }
+    else { go('profile'); toast('Crea il profilo per accettare la sfida: ci vuole un minuto.'); }
+  }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v !== S.view && ['play', 'train', 'legends', 'rank', 'community', 'profile'].includes(v)) go(v); });

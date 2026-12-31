@@ -329,3 +329,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
   .lg-head { flex-wrap: nowrap; }
   .lg-head .seg button { padding: 0 var(--s-3); }
 }
+.mt0 { margin: 0 0 var(--s-3); }
+.seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.seg button { white-space: nowrap; }
