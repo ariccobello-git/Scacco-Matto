@@ -2,8 +2,8 @@
 import { Chess } from 'chess.js';
 import { LEGENDS } from '../docs/js/legends.data.js';
 let fails = 0;
-const MATE = { opera: 'Rd8#', immortale: 'Be7#', sempreverde: 'Bxe7#', secolo: 'Rc2#', reti: 'Bd8#' };
-const PLIES = { opera: 33, immortale: 45, sempreverde: 47, secolo: 82, reti: 21, pioggia: 46, avro: 81, topalov: 87, deepblue: 37 };
+const MATE = { opera: 'Rd8#', immortale: 'Be7#', sempreverde: 'Bxe7#', secolo: 'Rc2#', reti: 'Bd8#', lasker: 'Kd2#', peru: 'Ba6#', carlsen: 'Qd7#' };
+const PLIES = { opera: 33, immortale: 45, sempreverde: 47, secolo: 82, reti: 21, pioggia: 46, avro: 81, topalov: 87, deepblue: 37, lasker: 35, peru: 27, carlsen: 57 };
 for (const g of LEGENDS) {
   const c = new Chess(); let ok = true; let err = '';
   try { c.loadPgn(g.pgn); } catch (e) { ok = false; err = e.message; }

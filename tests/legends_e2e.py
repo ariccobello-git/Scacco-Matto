@@ -8,10 +8,10 @@ def ok(n, c, x=''):
 with sync_playwright() as p:
     b = p.chromium.launch()
     for (w, h) in [(390, 844), (360, 740), (1440, 900), (820, 1180)]:
-        pg = b.new_page(viewport={'width': w, 'height': h})
+        pg = b.new_page(locale='it-IT', viewport={'width': w, 'height': h})
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.goto('http://localhost:8080/#legends'); pg.wait_for_timeout(600)
-        ok(f'{w} elenco 9 partite', pg.locator('.lg-card').count() == 9)
+        ok(f'{w} elenco 12 partite', pg.locator('.lg-card').count() == 12)
         ok(f'{w} niente scroll orizzontale elenco', pg.evaluate('document.documentElement.scrollWidth - innerWidth') <= 0)
         pg.screenshot(path=f'/home/claude/shots/lg-list-{w}.png', full_page=True)
         pg.click('[data-id=opera]'); pg.wait_for_timeout(400)
@@ -24,7 +24,7 @@ with sync_playwright() as p:
         ok(f'{w} fine partita', 'Fine della partita' in pg.locator('.note').inner_text())
         pg.close()
     # Modalità gioca come il campione
-    pg = b.new_page(viewport={'width': 390, 'height': 844})
+    pg = b.new_page(locale='it-IT', viewport={'width': 390, 'height': 844})
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto('http://localhost:8080/#legends'); pg.wait_for_timeout(500)
     pg.click('[data-id=opera]'); pg.wait_for_timeout(300)

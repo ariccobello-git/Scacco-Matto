@@ -37,6 +37,20 @@ export const LEGENDS = [
     notes: { 16: 'Il nero prende il cavallo, ma lascia la colonna d aperta davanti al suo re.', 17: 'Sacrificio di donna: il re deve prenderla.', 21: 'Matto: il re è chiuso dai suoi stessi pezzi.' },
   },
   {
+    id: 'lasker', short: 'Lasker', name: 'La caccia al re', white: 'Edward Lasker', black: 'George Alan Thomas',
+    place: 'Londra', year: 1912, result: '1-0', side: 'w', level: 'Facile',
+    story: 'Un sacrificio di donna costringe il re nero a lasciare il suo rifugio: viene inseguito fino all’altra parte della scacchiera.',
+    pgn: '1. d4 e6 2. Nf3 f5 3. Nc3 Nf6 4. Bg5 Be7 5. Bxf6 Bxf6 6. e4 fxe4 7. Nxe4 b6 8. Ne5 O-O 9. Bd3 Bb7 10. Qh5 Qe7 11. Qxh7+ Kxh7 12. Nxf6+ Kh6 13. Neg4+ Kg5 14. h4+ Kf4 15. g3+ Kf3 16. Be2+ Kg2 17. Rh2+ Kg1 18. Kd2#',
+    notes: { 21: 'Sacrificio di donna: il re nero deve prenderla e resta allo scoperto.', 25: 'Comincia la caccia: ogni mossa bianca è uno scacco.', 34: 'Il re nero è arrivato fino alla prima traversa, in casa del bianco.', 35: 'Matto con una semplice mossa di re.' },
+  },
+  {
+    id: 'peru', short: 'Canal', name: 'L’Immortale peruviana', white: 'Esteban Canal', black: 'Amatore',
+    place: 'Budapest', year: 1934, result: '1-0', side: 'w', level: 'Facile',
+    story: 'Il maestro peruviano lascia prendere tutte e due le torri e chiude con un matto dei due alfieri.',
+    pgn: '1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 c6 5. Nf3 Bg4 6. Bf4 e6 7. h3 Bxf3 8. Qxf3 Bb4 9. Be2 Nd7 10. a3 O-O-O 11. axb4 Qxa1+ 12. Kd2 Qxh1 13. Qxc6+ bxc6 14. Ba6#',
+    notes: { 21: 'Canal prende l’alfiere e lascia la torre in a1.', 22: 'La donna nera prende la torre con scacco.', 24: 'Il nero prende anche la seconda torre: sembra vinta per lui.', 25: 'Sacrificio di donna: il pedone deve prenderla.', 27: 'Matto con i due alfieri: al bianco non servono le torri.' },
+  },
+  {
     id: 'pioggia', short: 'Marshall', name: 'La pioggia d’oro', white: 'Stefan Levitsky', black: 'Frank Marshall',
     place: 'Breslavia', year: 1912, result: '0-1', side: 'b', level: 'Media',
     story: 'Si racconta che il pubblico abbia lanciato monete d’oro sulla scacchiera dopo l’ultima mossa di Marshall.',
@@ -63,5 +77,12 @@ export const LEGENDS = [
     story: 'Per la prima volta un computer vince un match contro il campione del mondo: Kasparov abbandona dopo 19 mosse.',
     pgn: '1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nd7 5. Ng5 Ngf6 6. Bd3 e6 7. N1f3 h6 8. Nxe6 Qe7 9. O-O fxe6 10. Bg6+ Kd8 11. Bf4 b5 12. a4 Bb7 13. Re1 Nd5 14. Bg3 Kc8 15. axb5 cxb5 16. Qd3 Bc6 17. Bf5 exf5 18. Rxe7 Bxe7 19. c4',
     notes: { 15: 'Deep Blue sacrifica subito il cavallo in e6.', 19: 'Il re nero non può più arroccare e resta al centro.', 37: 'Il bianco recupera il materiale e ha un attacco decisivo: Kasparov abbandona.' },
+  },
+  {
+    id: 'carlsen', short: 'Carlsen', name: 'Il ragazzo prodigio', white: 'Magnus Carlsen', black: 'Sipke Ernst',
+    place: 'Wijk aan Zee', year: 2004, result: '1-0', side: 'w', level: 'Media',
+    story: 'Carlsen ha 13 anni: sacrifica cavallo, alfiere e torre e dà matto con la donna. Pochi anni dopo diventerà campione del mondo.',
+    pgn: '1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5 5. Ng3 Bg6 6. h4 h6 7. Nf3 Nd7 8. h5 Bh7 9. Bd3 Bxd3 10. Qxd3 e6 11. Bf4 Ngf6 12. O-O-O Be7 13. Ne4 Qa5 14. Kb1 O-O 15. Nxf6+ Nxf6 16. Ne5 Rad8 17. Qe2 c5 18. Ng6 fxg6 19. Qxe6+ Kh8 20. hxg6 Ng8 21. Bxh6 gxh6 22. Rxh6+ Nxh6 23. Qxe7 Nf7 24. gxf7 Kg7 25. Rd3 Rd6 26. Rg3+ Rg6 27. Qe5+ Kxf7 28. Qf5+ Rf6 29. Qd7#',
+    notes: { 35: 'Primo sacrificio: il cavallo in g6 apre la strada verso il re nero.', 37: 'La donna entra in e6 con scacco.', 41: 'Secondo sacrificio: l’alfiere distrugge la difesa del re.', 43: 'Anche la torre si sacrifica.', 57: 'Matto con la donna: il re nero non ha più case.' },
   },
 ];
