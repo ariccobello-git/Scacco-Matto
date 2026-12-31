@@ -1,6 +1,7 @@
 // Scacco Matto – API (Cloudflare Worker + D1 UE)
 import { Chess } from 'chess.js';
 import { DAILY_POSITIONS } from '../../docs/js/daily.js';
+import { handleMatches, weekendWindow, weekendScores } from './matches.js';
 
 const ALLOWED_ORIGINS = [
   'https://ariccobello-git.github.io',
@@ -205,10 +206,18 @@ async function leaderboard(req, env, url) {
     const r = await env.DB.prepare(
       `SELECT p.nick, p.avatar, p.elo, SUM(g.elo_after-g.elo_before) AS delta, COUNT(*) AS n
        FROM games g JOIN players p ON p.id=g.player_id
-       WHERE g.created_at>=?1 AND g.kind='bot' GROUP BY g.player_id HAVING n>=3
+       WHERE g.created_at>=?1 AND g.kind IN ('bot','pvp') GROUP BY g.player_id HAVING n>=3
        ORDER BY delta DESC, n DESC LIMIT 50`
     ).bind(since).all();
     return json(req, { scope, rows: r.results });
+  }
+  if (scope === 'weekend') {
+    const w = weekendWindow();
+    const r = await env.DB.prepare(
+      `SELECT g.player_id, g.result, p.nick, p.avatar, p.elo FROM games g JOIN players p ON p.id=g.player_id
+       WHERE g.created_at>=?1 AND g.created_at<?2 AND g.kind IN ('bot','pvp') AND g.elo_after!=g.elo_before ORDER BY g.id`
+    ).bind(w.start, w.end).all();
+    return json(req, { scope, ...w, rows: weekendScores(r.results) });
   }
   if (scope === 'daily') {
     const r = await env.DB.prepare(
@@ -246,8 +255,9 @@ async function me(req, env, p, url) {
 
 async function exportData(req, env, p) {
   const g = await env.DB.prepare('SELECT * FROM games WHERE player_id=?1 ORDER BY id').bind(p.id).all();
+  const mt = await env.DB.prepare('SELECT id,status,result,reason,pgn,created_at,updated_at FROM matches WHERE white_id=?1 OR black_id=?1 OR creator_id=?1').bind(p.id).all();
   const { token_hash, ...data } = p;
-  return json(req, { exportedAt: now(), player: data, games: g.results });
+  return json(req, { exportedAt: now(), player: data, games: g.results, matches: mt.results });
 }
 
 async function cleanup(env) {
@@ -256,7 +266,10 @@ async function cleanup(env) {
   // Account inattivi da 24 mesi: cancellati (minimizzazione GDPR)
   const old = new Date(Date.now() - 730 * 86400000).toISOString();
   await env.DB.prepare('DELETE FROM games WHERE player_id IN (SELECT id FROM players WHERE last_seen<?1)').bind(old).run();
+  await env.DB.prepare('DELETE FROM matches WHERE white_id IN (SELECT id FROM players WHERE last_seen<?1) OR black_id IN (SELECT id FROM players WHERE last_seen<?1)').bind(old).run();
   await env.DB.prepare('DELETE FROM players WHERE last_seen<?1').bind(old).run();
+  // inviti mai accettati dopo 14 giorni
+  await env.DB.prepare("DELETE FROM matches WHERE status='open' AND created_at<?1").bind(new Date(Date.now() - 14 * 86400000).toISOString()).run();
 }
 
 export default {
@@ -279,6 +292,7 @@ export default {
       if (path === '/api/me' && req.method === 'DELETE') {
         await env.DB.batch([
           env.DB.prepare('DELETE FROM games WHERE player_id=?1').bind(p.id),
+          env.DB.prepare('DELETE FROM matches WHERE white_id=?1 OR black_id=?1 OR creator_id=?1').bind(p.id),
           env.DB.prepare('DELETE FROM players WHERE id=?1').bind(p.id),
         ]);
         return json(req, { deleted: true });
@@ -291,6 +305,7 @@ export default {
       }
       if (path === '/api/export' && req.method === 'GET') return exportData(req, env, p);
       if (path === '/api/games' && req.method === 'POST') return saveGame(req, env, p);
+      if (path === '/api/matches' || path.startsWith('/api/matches/')) return handleMatches(req, env, p, path, { json, fail, readJson, limited, eloUpdate });
       return fail(req, 404, 'not_found', 'Indirizzo non trovato.');
     } catch (e) {
       if (e instanceof SyntaxError || e.message === 'too_large') return fail(req, 400, 'body', 'Richiesta non valida.');
