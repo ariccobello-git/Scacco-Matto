@@ -8,3 +8,5 @@
 | 2026-12-30 | Test browser bloccati dalla CSP | wait_for_function usa eval | Contesto di test con bypass_csp |
 | 2026-12-30 | Sito 404 dopo l'attivazione di Pages | Il repository si chiama Scacco-Matto (maiuscole) e l'indirizzo di Pages distingue maiuscole e minuscole | Leggere il nome esatto dal deployment prima di scrivere i link |
 | 2026-12-30 | Grafica giudicata spenta e troppo classica | Ho seguito troppo l'estetica tradizionale degli scacchi (serif, travertino) | Partire da colori pieni e un carattere moderno; il tema degli scacchi si esprime nei contenuti, non nel vecchio stile |
+| 2026-12-31 | Commenti agganciati alla mossa sbagliata | Confusione tra indice della semimossa e numero di mossa | Stampare la mossa di ogni nota e verificarla prima di pubblicare |
+| 2026-12-31 | La lista mosse faceva scorrere tutta la pagina | scrollIntoView agisce anche sulla finestra | Scorrere solo il contenitore con scrollTop |

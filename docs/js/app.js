@@ -7,8 +7,9 @@ import {
   humanMove, nextBotElo, reviewGame, openingName, openingLine, updateWeakness,
   weakestOpening, topWeakness, eloUpdate,
 } from './coach.js';
+import { LEGENDS } from './legends.data.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const SITE = 'https://ariccobello-git.github.io/Scacco-Matto/';
 const THEMES = ['indaco', 'menta', 'cielo', 'corallo', 'lavanda', 'sabbia', 'grafite', 'classico'];
 const THEME_NAMES = { indaco: 'Indaco', menta: 'Menta', cielo: 'Cielo', corallo: 'Corallo', lavanda: 'Lavanda', sabbia: 'Sabbia', grafite: 'Grafite', classico: 'Classico' };
@@ -71,16 +72,18 @@ function go(view) {
   window.scrollTo({ top: 0 });
   history.replaceState(null, '', '#' + view);
 }
+const ACTIONS_EXTRA = {};
 document.addEventListener('click', (e) => {
   const n = e.target.closest('[data-nav]');
   if (n) { go(n.dataset.nav); return; }
   const a = e.target.closest('[data-act]');
-  if (a && ACTIONS[a.dataset.act]) ACTIONS[a.dataset.act](a, e);
+  const fn = a && (ACTIONS[a.dataset.act] || ACTIONS_EXTRA[a.dataset.act]);
+  if (fn) fn(a, e);
 });
 
 function render() {
   const m = $('#main');
-  const views = { play: viewPlay, train: viewTrain, rank: viewRank, community: viewCommunity, profile: viewProfile };
+  const views = { play: viewPlay, train: viewTrain, legends: viewLegends, rank: viewRank, community: viewCommunity, profile: viewProfile };
   m.innerHTML = `<div class="mobile-brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-mark"/></svg><b>Scacco Matto</b></div><div class="view">${views[S.view]()}</div>`;
   afterRender[S.view] && afterRender[S.view]();
 }
@@ -448,6 +451,179 @@ async function puzzleMove({ from, to, promotion }) {
   render();
 }
 
+
+/* ---------- Leggende ---------- */
+function legendSans(g) { const c = new Chess(); c.loadPgn(g.pgn); return c.history(); }
+const sideName = (g) => (g.side === 'w' ? g.white : g.black);
+function legendBest(id) { return (S.flags.legends || {})[id]; }
+
+function viewLegends() {
+  const L = S.legend;
+  if (!L) {
+    return `<div class="view-head"><div><h1>Leggende</h1><p class="muted">Le partite più famose della storia. Guardale mossa per mossa o prova a giocarle al posto del campione.</p></div></div>
+    <div class="legend-grid">${LEGENDS.map((g) => { const b = legendBest(g.id); return `<button class="lg-card" data-act="legendOpen" data-id="${g.id}">
+      <span class="lg-meta">${esc(g.place)} · ${g.year}</span><h2>${esc(g.name)}</h2>
+      <span class="lg-vs">${esc(g.white)} – ${esc(g.black)}</span>
+      <span class="small muted">${esc(g.story)}</span>
+      <span class="lg-foot"><span class="pill">${esc(g.level)}</span><span class="pill coral">${g.result === '1-0' ? 'Vince il bianco' : 'Vince il nero'}</span>${b != null ? `<span class="pill ok">Record ${b}%</span>` : ''}</span></button>`; }).join('')}</div>`;
+  }
+  const g = L.g;
+  const total = L.sans.length;
+  const head = `<div class="row between wrap lg-head"><button class="btn btn-ghost lg-back" data-act="legendBack" aria-label="Tutte le partite"><svg><use href="#i-prev"/></svg><span>Tutte le partite</span></button>
+    <div class="seg" role="group" aria-label="Modalità"><button type="button" data-act="legendMode" data-v="watch" aria-pressed="${L.mode === 'watch'}">Guarda</button><button type="button" data-act="legendMode" data-v="play" aria-pressed="${L.mode === 'play'}">Gioca come ${esc(g.short)}</button></div></div>`;
+  const strip = (color) => `<div class="player-strip"><div class="avatar">${pieceImg('K', color)}</div><div class="who"><b>${esc(color === 'w' ? g.white : g.black)}</b><span class="cap">${color === g.side ? 'vincitore' : ''}</span></div></div>`;
+  const opp = g.side === 'w' ? 'b' : 'w';
+  let side;
+  if (L.mode === 'watch') {
+    const note = g.notes[L.ply];
+    side = `<section class="card stack"><div class="lg-title"><span class="lg-meta">${esc(g.place)} · ${g.year}</span><h2>${esc(g.name)}</h2></div>
+      <div class="player-ctrl"><button class="btn" data-act="lgFirst" aria-label="Inizio"><svg><use href="#i-first"/></svg></button><button class="btn" data-act="lgPrev" aria-label="Indietro"><svg><use href="#i-prev"/></svg></button>
+        <button class="btn btn-primary" data-act="lgAuto" aria-label="${L.auto ? 'Pausa' : 'Riproduci'}"><svg><use href="#${L.auto ? 'i-pause' : 'i-playb'}"/></svg></button>
+        <button class="btn" data-act="lgNext" aria-label="Avanti"><svg><use href="#i-next"/></svg></button><button class="btn" data-act="lgLast" aria-label="Fine"><svg><use href="#i-last"/></svg></button></div>
+      <div class="note" aria-live="polite">${note ? `<b>${Math.ceil(L.ply / 2)}${L.ply % 2 ? '.' : '…'} ${esc(L.sans[L.ply - 1])}</b>${esc(note)}` : L.ply === 0 ? esc(g.story) : L.ply === total ? '' : '<span class="muted">Premi avanti per vedere la mossa successiva.</span>'}${L.ply === total ? `<b class="mt">Fine della partita · ${g.result}</b>${g.result === '1-0' ? 'Vince il bianco.' : 'Vince il nero.'}` : ''}</div>
+      <div class="row between tiny muted"><span>Mossa ${Math.ceil(L.ply / 2)} di ${Math.ceil(total / 2)}</span><span>${Object.keys(g.notes).length} momenti commentati</span></div>
+      <div class="moves" data-lgmoves>${movesHtml(L.sans, L.ply)}</div></section>`;
+  } else {
+    const mine = L.sans.filter((_, i) => (i % 2 === 0 ? 'w' : 'b') === g.side).length;
+    const max = mine * 3;
+    const pct = max ? Math.round((L.score / max) * 100) : 0;
+    const done = L.ply >= total;
+    const f = L.feedback;
+    side = `<section class="card stack"><div class="row between"><div><span class="lg-meta">Sei ${esc(sideName(g))}</span><h2>${esc(g.name)}</h2></div><div class="stat"><span class="score-big num">${L.score}</span><span class="tiny muted">su ${max} punti</span></div></div>
+      ${done ? `<div class="feedback good"><b>Partita completata: ${pct}%</b>${pct >= 70 ? 'Hai pensato come un campione.' : pct >= 40 ? 'Buona lettura della partita: rigiocala per migliorare.' : 'Le idee dei campioni sono difficili da indovinare: guardala con i commenti e riprova.'}</div>
+        <div class="actions"><button class="btn btn-primary" data-act="legendMode" data-v="play">Riprova</button><button class="btn" data-act="legendMode" data-v="watch">Guarda con i commenti</button><button class="btn" data-act="legendShare"><svg><use href="#i-share"/></svg>Condividi</button></div>`
+      : `${f ? `<div class="feedback ${f.cls}" aria-live="polite"><b>${esc(f.title)}</b>${esc(f.text)}</div>` : `<div class="feedback mid"><b>${L.thinking ? 'Controllo la tua mossa…' : 'Tocca a te'}</b>Quale mossa ha giocato ${esc(sideName(g))}? Mossa del campione 3 punti, alternativa equivalente 2.</div>`}
+        <div class="actions"><button class="btn" data-act="lgHint"${L.hinted || L.thinking ? ' disabled' : ''}><svg><use href="#i-bulb"/></svg>Quale pezzo? (−1)</button><button class="btn" data-act="lgSkip"${L.thinking ? ' disabled' : ''}>Mostra la mossa</button></div>`}
+      <div class="row between tiny muted"><span>Mossa ${Math.ceil(Math.max(1, L.ply) / 2)} di ${Math.ceil(total / 2)}</span><span>${L.right} indovinate</span></div>
+      <div class="moves" data-lgmoves>${movesHtml(L.sans, L.ply, false)}</div></section>`;
+  }
+  return `${head}<div class="play" data-mt><div class="board-wrap">${strip(opp)}<div id="board"></div>${strip(g.side)}</div><aside class="side">${side}</aside></div>`;
+}
+
+function movesHtml(sans, ply, clickable = true) {
+  const out = [];
+  for (let i = 0; i < Math.min(sans.length, clickable ? sans.length : ply); i += 2) {
+    const a = (j) => j < (clickable ? sans.length : ply) ? `<span${clickable ? ` data-act="lgGo" data-ply="${j + 1}"` : ''}${j === ply - 1 ? ' class="cur"' : ''}>${esc(sans[j] || '')}</span>` : '<span></span>';
+    out.push(`<span class="n">${i / 2 + 1}.</span>${a(i)}${a(i + 1)}`);
+  }
+  return out.join('');
+}
+
+function legendPos(ply) {
+  const c = new Chess();
+  const L = S.legend; let last = null;
+  for (let i = 0; i < ply; i++) { const m = c.move(L.sans[i]); last = { from: m.from, to: m.to }; }
+  return { c, last };
+}
+
+afterRender.legends = () => {
+  const L = S.legend; if (!L) return;
+  const g = L.g;
+  board = new Board($('#board'), {
+    onMove: (m) => legendGuess(m),
+    canMove: () => L.mode === 'play' && !L.thinking && L.ply < L.sans.length && (L.ply % 2 === 0 ? 'w' : 'b') === g.side,
+  });
+  board.setOrientation(g.side);
+  const { c, last } = legendPos(L.ply);
+  board.setPosition(c, last);
+  if (L.hint) board.showHint(L.hint + L.hint);
+  const mv = $('[data-lgmoves]'); const cur = mv && mv.querySelector('.cur');
+  if (cur) mv.scrollTop = cur.offsetTop - mv.offsetTop - mv.clientHeight / 2;
+};
+
+function legendStep(to, animate = true) {
+  const L = S.legend; const prev = L.ply;
+  L.ply = Math.max(0, Math.min(L.sans.length, to));
+  if (S.view !== 'legends') return;
+  if (L.ply === prev + 1 && animate) {
+    // aggiornamento leggero: solo scacchiera, nota e lista mosse
+    const { c, last } = legendPos(L.ply);
+    const m = new Chess(legendPos(prev).c.fen()).move(L.sans[prev]);
+    sound(c.inCheck() ? 'check' : m.captured ? 'capture' : 'move');
+    render();
+    board.setPosition(c, last, last.from);
+  } else render();
+}
+
+function legendAutoTick() {
+  const L = S.legend;
+  if (!L || !L.auto || S.view !== 'legends') return;
+  if (L.ply >= L.sans.length) { L.auto = false; render(); return; }
+  legendStep(L.ply + 1);
+  L.timer = setTimeout(legendAutoTick, L.g.notes[L.ply] ? 2600 : 1100);
+}
+
+function legendOpponent() {
+  const L = S.legend;
+  if (L.ply < L.sans.length && (L.ply % 2 === 0 ? 'w' : 'b') !== L.g.side) {
+    setTimeout(() => { if (S.legend === L && L.mode === 'play') { legendStep(L.ply + 1); } }, 650);
+  }
+}
+
+async function legendGuess({ from, to, promotion }) {
+  const L = S.legend; const g = L.g;
+  const { c } = legendPos(L.ply);
+  const fenBefore = c.fen();
+  let mine;
+  try { mine = new Chess(fenBefore).move({ from, to, promotion }); } catch { return; }
+  const actual = new Chess(fenBefore).move(L.sans[L.ply]);
+  const penalty = L.hinted ? 1 : 0;
+  if (mine.san === actual.san) {
+    L.score += 3 - penalty; L.right++;
+    L.feedback = { cls: 'good', title: 'Mossa del campione', text: `${actual.san} è proprio la mossa giocata.${g.notes[L.ply + 1] ? ' ' + g.notes[L.ply + 1] : ''}` };
+  } else {
+    L.thinking = true; render();
+    const tmp = new Chess(fenBefore); tmp.move({ from, to, promotion }); board.setPosition(tmp, { from, to }, from);
+    let close = false;
+    try {
+      const ref = new Chess(fenBefore); ref.move(actual.san);
+      const [a] = await engine.analyse(ref.fen(), { depth: 11 });
+      const [b] = await engine.analyse(tmp.fen(), { depth: 11 });
+      close = !!(a && b) && -b.cp >= -a.cp - 30;
+    } catch { close = false; }
+    L.thinking = false;
+    if (close) { L.score += 2 - penalty; L.feedback = { cls: 'mid', title: 'Ottima alternativa', text: `Anche ${mine.san} va bene. ${sideName(g)} ha giocato ${actual.san}.` }; }
+    else L.feedback = { cls: 'bad', title: `${sideName(g)} ha giocato ${actual.san}`, text: g.notes[L.ply + 1] || `La tua ${mine.san} era meno forte. Guarda la mossa giusta sulla scacchiera.` };
+  }
+  L.hinted = false; L.hint = null;
+  legendStep(L.ply + 1);
+  if (L.ply >= L.sans.length) legendFinish();
+  else legendOpponent();
+}
+
+function legendFinish() {
+  const L = S.legend;
+  const mine = L.sans.filter((_, i) => (i % 2 === 0 ? 'w' : 'b') === L.g.side).length;
+  const pct = Math.round((L.score / (mine * 3)) * 100);
+  S.flags.legends = S.flags.legends || {};
+  if (!(S.flags.legends[L.g.id] >= pct)) S.flags.legends[L.g.id] = pct;
+  saveLocal(); sound('end'); render();
+}
+
+Object.assign(ACTIONS_EXTRA, {
+  legendOpen: (b) => { const g = LEGENDS.find((x) => x.id === b.dataset.id); S.legend = { g, sans: legendSans(g), mode: 'watch', ply: 0, auto: false, score: 0, right: 0 }; engine.start().catch(() => {}); render(); window.scrollTo({ top: 0 }); },
+  legendBack: () => { if (S.legend) clearTimeout(S.legend.timer); S.legend = null; render(); },
+  legendMode: (b) => {
+    const L = S.legend; clearTimeout(L.timer);
+    Object.assign(L, { mode: b.dataset.v, ply: 0, auto: false, score: 0, right: 0, feedback: null, hinted: false, hint: null, thinking: false });
+    render(); if (L.mode === 'play') legendOpponent();
+  },
+  lgFirst: () => { S.legend.auto = false; legendStep(0); },
+  lgPrev: () => { S.legend.auto = false; legendStep(S.legend.ply - 1); },
+  lgNext: () => { S.legend.auto = false; legendStep(S.legend.ply + 1); },
+  lgLast: () => { S.legend.auto = false; legendStep(S.legend.sans.length); },
+  lgGo: (b) => { S.legend.auto = false; legendStep(Number(b.dataset.ply), false); },
+  lgAuto: () => { const L = S.legend; L.auto = !L.auto; clearTimeout(L.timer); if (L.auto && L.ply >= L.sans.length) L.ply = 0; render(); if (L.auto) L.timer = setTimeout(legendAutoTick, 500); },
+  lgHint: () => { const L = S.legend; const { c } = legendPos(L.ply); const m = c.move(L.sans[L.ply]); L.hinted = true; L.hint = m.from; render(); },
+  lgSkip: () => {
+    const L = S.legend; const { c } = legendPos(L.ply); const m = c.move(L.sans[L.ply]);
+    L.feedback = { cls: 'bad', title: `${sideName(L.g)} ha giocato ${m.san}`, text: L.g.notes[L.ply + 1] || 'Nessun punto per questa mossa.' };
+    L.hinted = false; L.hint = null; legendStep(L.ply + 1);
+    if (L.ply >= L.sans.length) legendFinish(); else legendOpponent();
+  },
+  legendShare: () => { const L = S.legend; share(`Ho rigiocato "${L.g.name}" al posto di ${sideName(L.g)} su Scacco Matto: ${legendBest(L.g.id)}%. Prova anche tu:`); },
+});
+
 /* ---------- Classifica ---------- */
 function viewRank() {
   S.rankScope = S.rankScope || 'all';
@@ -743,11 +919,11 @@ async function boot() {
   document.documentElement.dataset.board = S.settings.board;
   document.querySelectorAll('[data-version]').forEach((v) => { v.textContent = 'v' + VERSION; });
   const start = (location.hash || '#play').slice(1);
-  S.view = ['play', 'train', 'rank', 'community', 'profile'].includes(start) ? start : 'play';
+  S.view = ['play', 'train', 'legends', 'rank', 'community', 'profile'].includes(start) ? start : 'play';
   if (token()) { try { await loadMe(); } catch (e) { if (e.status === 401) setToken(null); } }
   go(S.view);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v !== S.view && ['play', 'train', 'rank', 'community', 'profile'].includes(v)) go(v); });
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v !== S.view && ['play', 'train', 'legends', 'rank', 'community', 'profile'].includes(v)) go(v); });
 window.addEventListener('beforeunload', (e) => { if (S.game && !S.game.over && S.game.mode !== 'free' && S.game.chess.history().length > 1) { e.preventDefault(); e.returnValue = ''; } });
 boot();

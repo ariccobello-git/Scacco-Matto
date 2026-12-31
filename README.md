@@ -9,6 +9,7 @@ Scacchi nel browser con un avversario che cresce insieme a te, ti spiega gli err
 - **Livello adattivo**: un punteggio Elo calcolato dal server dopo ogni partita classificata; l’avversario gioca circa 70 punti sopra di te, si ammorbidisce dopo tre sconfitte e alza il livello dopo tre vittorie.
 - **Gioco umano**: Stockfish 17.1 (WebAssembly, sul dispositivo) valuta più mosse; il bot ne sceglie una con probabilità che dipende dal livello e sbaglia di più nelle posizioni complicate.
 - **Punti deboli**: ogni errore viene classificato per fase e per tipo e diventa un esercizio; col nero l’avversario ti porta nell’apertura dove fai meno punti.
+- **Leggende**: 9 partite storiche verificate mossa per mossa (Morphy, Anderssen, Fischer, Kasparov, Deep Blue…), da guardare con commenti o da rigiocare indovinando le mosse del campione.
 - **Revisione**: precisione, andamento della partita e spiegazione in italiano dei tre momenti chiave.
 
 ## Struttura
@@ -30,6 +31,8 @@ npm install
 node tests/worker.test.mjs     # regole e validazione partite
 node tests/daily.test.mjs      # posizioni della sfida del giorno (Stockfish)
 node tests/coach.test.mjs      # bot umano e revisione
+node tests/legends.test.mjs    # partite storiche legali e con il finale corretto
+python3 tests/legends_e2e.py   # sezione Leggende nel browser
 node tests/api.test.mjs        # API pubblicate
 python3 tests/e2e.py           # browser, 6 risoluzioni, chiaro e scuro
 ```
